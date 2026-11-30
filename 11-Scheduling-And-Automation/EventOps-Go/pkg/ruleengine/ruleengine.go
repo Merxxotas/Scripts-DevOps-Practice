@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -89,6 +90,13 @@ func (re *RuleEngine) validateRule(r Rule, idx int) (Rule, error) {
 		return r, fmt.Errorf("rule '%s' missing valid 'action' command", r.Name)
 	}
 
+	// Reject actions that match known destructive shell patterns.
+	// This is a blocklist of examples, not a full sandbox — see the Security
+	// Model section in README.md for the complete threat model.
+	if err := validateActionSafety(r.Name, r.Action); err != nil {
+		return r, err
+	}
+
 	if r.Type == "webhook" {
 		if strings.TrimSpace(r.Endpoint) == "" {
 			return r, fmt.Errorf("rule '%s' of type 'webhook' requires valid 'endpoint'", r.Name)
@@ -106,9 +114,89 @@ func (re *RuleEngine) validateRule(r Rule, idx int) (Rule, error) {
 		if err == nil {
 			r.WatchPath = absPath
 		}
+		// Validate after resolution so that "../../etc/passwd" is caught
+		// as "/etc/passwd" rather than as a relative path.
+		if err := validateWatchPath(r.Name, r.WatchPath); err != nil {
+			return r, err
+		}
 	}
 
 	return r, nil
+}
+
+// validateActionSafety rejects action strings that match known destructive
+// shell patterns. It is a defence-in-depth blocklist, not a sandbox: a
+// determined attacker with write access to rules.json can bypass it. The
+// real mitigation is file-permission hardening (see README Security Model).
+func validateActionSafety(ruleName, action string) error {
+	patterns := []string{
+		"rm -rf /",
+		"rm -rf ~",
+		"rm -rf $home",
+		"mkfs",
+		"dd if=",
+		"> /dev/sda",
+		"> /dev/nvme",
+		// Pipe-to-shell patterns: match regardless of what precedes the pipe
+		// so that "curl <url> | sh" and "wget <url>|bash" are both caught.
+		"| sh",
+		"| bash",
+		"|sh",
+		"|bash",
+	}
+	lower := strings.ToLower(action)
+	for _, p := range patterns {
+		if strings.Contains(lower, p) {
+			return fmt.Errorf(
+				"rule %q: action contains a blocklisted destructive pattern %q; "+
+					"review rules.json and restrict its file permissions (see README Security Model)",
+				ruleName, p,
+			)
+		}
+	}
+	return nil
+}
+
+// validateWatchPath rejects watch_path values that target protected OS
+// directories. The check runs after filepath.Abs resolution so that
+// traversal sequences like "../../etc/passwd" are caught.
+func validateWatchPath(ruleName, path string) error {
+	var blocked []string
+	if runtime.GOOS == "windows" {
+		blocked = []string{
+			`c:\windows`,
+			`c:\windows\system32`,
+			`c:\program files`,
+		}
+		lower := strings.ToLower(filepath.Clean(path))
+		for _, prefix := range blocked {
+			if lower == prefix || strings.HasPrefix(lower, prefix+`\`) {
+				return fmt.Errorf(
+					"rule %q: watch_path %q targets a protected system directory; "+
+						"restrict watch_path to directories the EventOps process user owns",
+					ruleName, path,
+				)
+			}
+		}
+		return nil
+	}
+	// Unix
+	blocked = []string{
+		"/etc", "/sys", "/proc", "/dev", "/boot",
+		"/bin", "/sbin", "/usr/bin", "/usr/sbin",
+		"/root", "/var/run", "/run",
+	}
+	clean := filepath.Clean(path)
+	for _, prefix := range blocked {
+		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
+			return fmt.Errorf(
+				"rule %q: watch_path %q targets a protected system directory; "+
+					"restrict watch_path to directories the EventOps process user owns",
+				ruleName, path,
+			)
+		}
+	}
+	return nil
 }
 
 // MatchWebhook searches for a rule matching an incoming URI path.
