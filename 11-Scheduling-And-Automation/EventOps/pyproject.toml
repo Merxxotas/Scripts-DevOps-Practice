@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+addopts = [
+    "--cov=eventops",
+    "--cov=executor",
+    "--cov=logger_config",
+    "--cov=rule_engine",
+    "--cov=triggers",
+    "--cov-fail-under=70",
+]

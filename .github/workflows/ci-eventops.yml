@@ -16,8 +16,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Test on ${{ matrix.os }} (Python ${{ matrix.python-version }})
+  python:
+    name: Python on ${{ matrix.os }} (${{ matrix.python-version }})
     timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
@@ -55,6 +55,19 @@ jobs:
           cd 11-Scheduling-And-Automation/EventOps
           uv run pytest
 
+  go:
+    name: Go on ${{ matrix.os }}
+    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -66,6 +79,10 @@ jobs:
           go vet ./...
 
       - name: Run Go Test Suite
+        shell: bash
         run: |
           cd 11-Scheduling-And-Automation/EventOps-Go
-          go test -race -v ./...
+          go test -race -v -coverpkg=./... -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out | tee coverage-summary.txt
+          awk '/^total:/ { found=1; if ($3+0 < 70) exit 1 } END { if (!found) exit 1 }' \
+            coverage-summary.txt
