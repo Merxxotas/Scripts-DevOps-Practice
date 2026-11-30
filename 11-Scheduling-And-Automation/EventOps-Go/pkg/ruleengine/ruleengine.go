@@ -150,6 +150,9 @@ func validateActionSafety(ruleName, action string) error {
 		match := strings.Contains(lower, p)
 		if p == "rm -rf /" {
 			match, _ = regexp.MatchString(`rm -rf /($|[[:space:];&|<>])`, lower)
+		} else if p == "mkfs" {
+			unquoted := regexp.MustCompile(`"[^"]*"|'[^']*'`).ReplaceAllString(lower, "quoted")
+			match, _ = regexp.MatchString(`(^|[;&|\n])[[:space:]]*([^[:space:];&|"']*/)?mkfs(\.[[:alnum:]_-]+)?($|[[:space:];&|<>])`, unquoted)
 		}
 		if match {
 			return fmt.Errorf(

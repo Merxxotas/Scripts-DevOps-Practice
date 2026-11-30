@@ -114,6 +114,36 @@ func TestValidateWatchPath(t *testing.T) {
 	}
 }
 
+func TestLoadFromConfig_MkfsAction(t *testing.T) {
+	re := NewRuleEngine()
+	for _, action := range []string{"echo mkfs", `echo "mkfs.ext4 /dev/sdb"`, `echo "text; mkfs /dev/sdb"`, "echo hello"} {
+		safe := Rule{Name: "safe", Type: "webhook", Endpoint: "/safe", Action: action}
+		got, err := re.LoadFromConfig(&Config{Rules: []Rule{safe}})
+		if err != nil || len(got) != 1 || got[0] != safe {
+			t.Errorf("%q: got %v, %v; want %v, nil", action, got, err, safe)
+		}
+	}
+	previous := Rule{Name: "safe", Type: "webhook", Endpoint: "/safe", Action: "echo hello"}
+	for _, action := range []string{
+		"mkfs.ext4 /dev/sdb", "/sbin/mkfs.ext4 /dev/sdb", " MKFS /dev/sdb",
+		"echo ok; mkfs.ext4 /dev/sdb", "echo ok | /sbin/mkfs.ext4 /dev/sdb",
+	} {
+		bad := Rule{Name: "danger", Type: "webhook", Endpoint: "/danger", Action: action}
+		got, err := re.LoadFromConfig(&Config{Rules: []Rule{bad}})
+		want := `rule "danger": action contains a blocklisted destructive pattern "mkfs"; ` +
+			`review rules.json and restrict its file permissions (see README Security Model)`
+		if got != nil || err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, %v; want nil, %s", action, got, err, want)
+		}
+		if matched := re.MatchWebhook("/safe"); matched == nil || *matched != previous {
+			t.Errorf("%q changed existing rule: %v", action, matched)
+		}
+		if matched := re.MatchWebhook("/danger"); matched != nil {
+			t.Errorf("%q registered rejected rule: %v", action, matched)
+		}
+	}
+}
+
 func TestLoadFromConfig_RootAction(t *testing.T) {
 	re := NewRuleEngine()
 	safe := Rule{Name: "cleanup", Type: "webhook", Endpoint: "/cleanup", Action: "rm -rf /tmp/build"}
