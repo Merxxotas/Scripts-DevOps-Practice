@@ -166,6 +166,28 @@ The scrape endpoint has no authentication: keep the loopback default on hosts.
 A container deployment may explicitly bind `0.0.0.0:9090` on a private network for Prometheus;
 do not publish that port to an untrusted network.
 
+## Local observability stack
+
+Requires Docker with Compose v2.23.1 or newer (inline configuration support).
+From this module directory:
+
+```bash
+export EVENTOPS_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+docker compose -f docker-compose.dev.yml up --build -d
+docker compose -f docker-compose.dev.yml ps
+# Stop and remove the development containers:
+docker compose -f docker-compose.dev.yml down
+```
+
+Open Grafana at `http://127.0.0.1:3000` and use Explore with the provisioned
+Prometheus data source. Prometheus targets are at `http://127.0.0.1:9091/targets`;
+the `eventops` target should be UP. The webhook remains at `127.0.0.1:8080`.
+Metrics are reachable only inside the Compose network, not published to the host.
+
+This is a disposable development stack: Grafana has anonymous read-only access,
+no persisted dashboards or metrics, and sample rules only echo messages.
+Do not use these settings or the development secret in production.
+
 ## 📝 Logging & Auditing
 
 Every action EventOps takes—whether it's catching a webhook, detecting a file change, or executing a script—is meticulously recorded in `eventops.log`.
