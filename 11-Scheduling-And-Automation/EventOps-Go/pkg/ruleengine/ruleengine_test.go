@@ -54,7 +54,7 @@ func TestValidateActionSafety(t *testing.T) {
 func TestLoadFromConfig_ActionBoundaries(t *testing.T) {
 	re := NewRuleEngine()
 	safe := Rule{Name: "safe", Type: "webhook", Endpoint: "/safe", Action: "echo hello"}
-	for _, action := range []string{"echo 'rm -rf /'", "echo 'dd if='", "echo 'mkfs'", "echo x | sha256sum", `echo '> /dev/sda'`, `echo '| sh'`} {
+	for _, action := range []string{"echo 'rm -rf /'", "echo 'dd if='", "echo 'mkfs'", "echo x | sha256sum", "sudo echo rm -rf /", "env echo safe", `echo text\; mkfs`, `echo '> /dev/sda'`, `echo '| sh'`} {
 		r := safe
 		r.Action = action
 		got, err := re.LoadFromConfig(&Config{Rules: []Rule{r}})
@@ -69,6 +69,11 @@ func TestLoadFromConfig_ActionBoundaries(t *testing.T) {
 		{`'dd' if=/dev/zero`, "dd if="}, {`echo x > /dev/sda`, "> /dev/sda"},
 		{`echo x > /dev/nvme0`, "> /dev/nvme"}, {`echo x | sh`, "| sh"},
 		{`echo x|bash`, "|bash"},
+		{`sudo rm -rf /`, "rm -rf /"},
+		{`env dd if=/dev/zero of=/dev/sda`, "dd if="},
+		{`'sudo' "rm" -rf /`, "rm -rf /"},
+		{`sudo -u root env FOO=bar rm -rf /`, "rm -rf /"},
+		{`>log env FOO=bar dd if=/dev/zero`, "dd if="},
 	} {
 		bad := Rule{Name: "danger", Type: "webhook", Endpoint: "/danger", Action: tc.action}
 		got, err := re.LoadFromConfig(&Config{Rules: []Rule{bad}})

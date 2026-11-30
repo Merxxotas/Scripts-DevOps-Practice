@@ -145,7 +145,8 @@ func actionPattern(action string) string {
 	command, started := true, false
 	var word strings.Builder
 	var quote byte
-	var name, arg, redirect, pipe, found string
+	var name, arg, redirect, pipe, found, wrapper string
+	optionValue := false
 	check := func() {
 		if !started {
 			return
@@ -155,23 +156,36 @@ func actionPattern(action string) string {
 		if i := strings.LastIndexByte(base, '/'); i >= 0 {
 			base = base[i+1:]
 		}
-		if redirect == ">" {
-			for _, device := range []string{"/dev/sda", "/dev/nvme"} {
-				if strings.HasPrefix(w, device) && found == "" {
-					found = "> " + device
+		if redirect != "" {
+			if redirect == ">" {
+				for _, device := range []string{"/dev/sda", "/dev/nvme"} {
+					if strings.HasPrefix(w, device) && found == "" {
+						found = "> " + device
+					}
 				}
 			}
 			redirect = ""
 		} else if command {
-			name, arg, command = base, "", false
-			match, _ := regexp.MatchString(`^mkfs(\.[[:alnum:]_-]+)?$`, base)
-			if match && found == "" {
-				found = "mkfs"
+			if optionValue {
+				optionValue = false
+			} else if wrapper != "" && strings.HasPrefix(w, "-") {
+				optionValue = (wrapper == "sudo" && (w == "-u" || w == "-g" || w == "-h" || w == "-p" || w == "-c")) ||
+					(wrapper == "env" && (w == "-u" || w == "--unset" || w == "-c" || w == "--chdir"))
+			} else if strings.Contains(w, "=") {
+				// Assignment before the executable does not consume its position.
+			} else if base == "sudo" || base == "env" {
+				wrapper = base
+			} else {
+				name, arg, command = base, "", false
+				match, _ := regexp.MatchString(`^mkfs(\.[[:alnum:]_-]+)?$`, base)
+				if match && found == "" {
+					found = "mkfs"
+				}
+				if pipe != "" && (base == "sh" || base == "bash") && found == "" {
+					found = pipe + base
+				}
+				pipe = ""
 			}
-			if pipe != "" && (base == "sh" || base == "bash") && found == "" {
-				found = pipe + base
-			}
-			pipe = ""
 		} else {
 			if name == "rm" && arg == "-rf" && found == "" {
 				if w == "/" {
@@ -212,11 +226,11 @@ func actionPattern(action string) string {
 			quote, started = c, true
 		} else if strings.ContainsRune(" \t\r\n;|&<>", rune(c)) {
 			check()
-			if c == '>' {
-				redirect = ">"
+			if c == '>' || c == '<' {
+				redirect = string(c)
 			}
 			if strings.ContainsRune("\n;|&", rune(c)) {
-				command, redirect, pipe = true, "", ""
+				command, redirect, pipe, wrapper, optionValue = true, "", "", "", false
 				if c == '|' {
 					pipe = "|"
 					if i+1 < len(action) && action[i+1] == ' ' {
