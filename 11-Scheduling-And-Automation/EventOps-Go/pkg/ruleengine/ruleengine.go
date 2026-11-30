@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -89,6 +91,13 @@ func (re *RuleEngine) validateRule(r Rule, idx int) (Rule, error) {
 		return r, fmt.Errorf("rule '%s' missing valid 'action' command", r.Name)
 	}
 
+	// Reject actions that match known destructive shell patterns.
+	// This is a blocklist of examples, not a full sandbox — see the Security
+	// Model section in README.md for the complete threat model.
+	if err := validateActionSafety(r.Name, r.Action); err != nil {
+		return r, err
+	}
+
 	if r.Type == "webhook" {
 		if strings.TrimSpace(r.Endpoint) == "" {
 			return r, fmt.Errorf("rule '%s' of type 'webhook' requires valid 'endpoint'", r.Name)
@@ -106,9 +115,178 @@ func (re *RuleEngine) validateRule(r Rule, idx int) (Rule, error) {
 		if err == nil {
 			r.WatchPath = absPath
 		}
+		// Validate after resolution so that "../../etc/passwd" is caught
+		// as "/etc/passwd" rather than as a relative path.
+		if err := validateWatchPath(r.Name, r.WatchPath); err != nil {
+			return r, err
+		}
 	}
 
 	return r, nil
+}
+
+// validateActionSafety rejects action strings that match known destructive
+// shell patterns. It is a defence-in-depth blocklist, not a sandbox: a
+// determined attacker with write access to rules.json can bypass it. The
+// real mitigation is file-permission hardening (see README Security Model).
+func validateActionSafety(ruleName, action string) error {
+	if p := actionPattern(strings.ToLower(action)); p != "" {
+		return fmt.Errorf(
+			"rule %q: action contains a blocklisted destructive pattern %q; "+
+				"review rules.json and restrict its file permissions (see README Security Model)",
+			ruleName, p,
+		)
+	}
+	return nil
+}
+
+// actionPattern scans shell words and separators, not the full shell grammar.
+func actionPattern(action string) string {
+	command, started := true, false
+	var word strings.Builder
+	var quote byte
+	var name, arg, redirect, pipe, found, wrapper string
+	optionValue := false
+	check := func() {
+		if !started {
+			return
+		}
+		w := word.String()
+		base := w
+		if i := strings.LastIndexByte(base, '/'); i >= 0 {
+			base = base[i+1:]
+		}
+		if redirect != "" {
+			if redirect == ">" {
+				for _, device := range []string{"/dev/sda", "/dev/nvme"} {
+					if strings.HasPrefix(w, device) && found == "" {
+						found = "> " + device
+					}
+				}
+			}
+			redirect = ""
+		} else if command {
+			if optionValue {
+				optionValue = false
+			} else if wrapper != "" && strings.HasPrefix(w, "-") {
+				optionValue = (wrapper == "sudo" && (w == "-u" || w == "-g" || w == "-h" || w == "-p" || w == "-c")) ||
+					(wrapper == "env" && (w == "-u" || w == "--unset" || w == "-c" || w == "--chdir"))
+			} else if strings.Contains(w, "=") {
+				// Assignment before the executable does not consume its position.
+			} else if base == "sudo" || base == "env" {
+				wrapper = base
+			} else {
+				name, arg, command = base, "", false
+				match, _ := regexp.MatchString(`^mkfs(\.[[:alnum:]_-]+)?$`, base)
+				if match && found == "" {
+					found = "mkfs"
+				}
+				if pipe != "" && (base == "sh" || base == "bash") && found == "" {
+					found = pipe + base
+				}
+				pipe = ""
+			}
+		} else {
+			if name == "rm" && arg == "-rf" && found == "" {
+				if w == "/" {
+					found = "rm -rf /"
+				} else if strings.HasPrefix(w, "~") {
+					found = "rm -rf ~"
+				} else if strings.HasPrefix(w, "$home") {
+					found = "rm -rf $home"
+				}
+			}
+			if name == "dd" && strings.HasPrefix(w, "if=") && found == "" {
+				found = "dd if="
+			}
+			arg = w
+		}
+		started = false
+		word.Reset()
+	}
+	for i := 0; i < len(action); i++ {
+		c := action[i]
+		if c == '\\' && quote != '\'' && i+1 < len(action) {
+			if quote == 0 || strings.ContainsRune(`\"$`+"`"+"\n", rune(action[i+1])) {
+				i++
+				started = true
+				word.WriteByte(action[i])
+				continue
+			}
+		}
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			} else {
+				word.WriteByte(c)
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote, started = c, true
+		} else if strings.ContainsRune(" \t\r\n;|&<>", rune(c)) {
+			check()
+			if c == '>' || c == '<' {
+				redirect = string(c)
+			}
+			if strings.ContainsRune("\n;|&", rune(c)) {
+				command, redirect, pipe, wrapper, optionValue = true, "", "", "", false
+				if c == '|' {
+					pipe = "|"
+					if i+1 < len(action) && action[i+1] == ' ' {
+						pipe = "| "
+					}
+				}
+			}
+		} else {
+			started = true
+			word.WriteByte(c)
+		}
+	}
+	check()
+	return found
+}
+
+// validateWatchPath rejects watch_path values that target protected OS
+// directories. The check runs after filepath.Abs resolution so that
+// traversal sequences like "../../etc/passwd" are caught.
+func validateWatchPath(ruleName, path string) error {
+	var blocked []string
+	if runtime.GOOS == "windows" {
+		blocked = []string{
+			`c:\windows`,
+			`c:\windows\system32`,
+			`c:\program files`,
+		}
+		lower := strings.ToLower(filepath.Clean(path))
+		for _, prefix := range blocked {
+			if lower == prefix || strings.HasPrefix(lower, prefix+`\`) {
+				return fmt.Errorf(
+					"rule %q: watch_path %q targets a protected system directory; "+
+						"restrict watch_path to directories the EventOps process user owns",
+					ruleName, path,
+				)
+			}
+		}
+		return nil
+	}
+	// Unix
+	blocked = []string{
+		"/etc", "/sys", "/proc", "/dev", "/boot",
+		"/bin", "/sbin", "/usr/bin", "/usr/sbin",
+		"/root", "/var/run", "/run",
+	}
+	clean := filepath.Clean(path)
+	for _, prefix := range blocked {
+		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
+			return fmt.Errorf(
+				"rule %q: watch_path %q targets a protected system directory; "+
+					"restrict watch_path to directories the EventOps process user owns",
+				ruleName, path,
+			)
+		}
+	}
+	return nil
 }
 
 // MatchWebhook searches for a rule matching an incoming URI path.

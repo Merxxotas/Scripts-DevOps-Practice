@@ -157,10 +157,50 @@ The executor captures both `stdout` (standard output) and `stderr` (errors) from
 ## ⚙️ CI/CD & GitHub Actions
 
 EventOps uses **GitHub Actions** to maintain code quality across both Python and Go implementations. Any pull requests or merges to the `main` branch trigger:
-- Multi-OS testing matrix (`ubuntu-24.04`, `macos-26`, `windows-2022`).
+- Multi-OS testing matrix (`ubuntu-24.04`, `macos-15`, `windows-2022`).
 - Python linting (`ruff`), Go vetting (`go vet`), and complete `pytest` & `go test` test suites.
 
 Look for the passing CI/CD badge at the top of the repository to confirm stability!
+
+---
+
+## 🔒 Security Model
+
+EventOps executes the `action` field of each rule as a shell command
+(`sh -c` on Unix, `cmd.exe /C` on Windows). **This is intentional:** the
+tool is a general-purpose event-to-action bridge, equivalent in trust level
+to a crontab or a Makefile.
+
+### Threat model assumptions
+
+- `rules.json` is **trusted configuration**. It must be writable only by
+  administrators of the host — the same people who could edit a crontab.
+- The **HMAC secret** controls who can *trigger* a rule over the network.
+  It does not restrict what a triggered rule may do.
+- A world-writable `rules.json` is equivalent to an open remote code
+  execution endpoint. Do not deploy EventOps that way.
+
+### Minimum hardening checklist for any real deployment
+
+- [ ] Run the daemon as a **dedicated low-privilege OS user** (not root, not
+      your deploy user). Create one with `useradd -r -s /sbin/nologin eventops`.
+- [ ] Set `rules.json` permissions to `640`, owned by `root:eventops`.
+- [ ] Restrict `watch_path` values to directories the daemon user owns.
+- [ ] Do not expose the webhook port to the public internet without a
+      reverse proxy that enforces TLS and rate-limiting.
+- [ ] Rotate the HMAC secret periodically and store it in a secrets manager
+      (Vault, AWS SSM, GitHub Actions secrets), not in a plain `.env` file.
+
+### What this project does not implement (by design)
+
+This is a learning reference, not a production-hardened daemon. The following
+are intentionally out of scope and would be required for a production system:
+
+- A command allowlist (only pre-approved binaries may be executed).
+- Filesystem sandboxing via seccomp, AppArmor, or a container boundary.
+- Per-rule resource limits (CPU, memory, execution time beyond the global
+  300-second timeout already implemented in the Go executor).
+- Audit logging of every triggered action to an append-only external sink.
 
 ---
 

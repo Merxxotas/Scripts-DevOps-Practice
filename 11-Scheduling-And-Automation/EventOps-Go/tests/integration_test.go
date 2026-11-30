@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -74,7 +75,15 @@ func TestFullDaemonIntegration(t *testing.T) {
 
 	const testSecret = "integration-test-secret"
 
-	ws := triggers.NewWebhookServer(re, "127.0.0.1", 8097, testSecret)
+	// Ask the OS for a free port to avoid conflicts when tests run in parallel.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to allocate free port: %v", err)
+	}
+	freePort := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+
+	ws := triggers.NewWebhookServer(re, "127.0.0.1", freePort, testSecret)
 	if err := ws.Start(); err != nil {
 		t.Fatalf("failed to start webhook server: %v", err)
 	}
@@ -94,7 +103,7 @@ func TestFullDaemonIntegration(t *testing.T) {
 	mac.Write(body)
 	sig := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 
-	req, err := http.NewRequest(http.MethodPost, "http://127.0.0.1:8097/e2e-webhook", strings.NewReader(""))
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/e2e-webhook", freePort), strings.NewReader(""))
 	if err != nil {
 		t.Fatalf("failed to build request: %v", err)
 	}
