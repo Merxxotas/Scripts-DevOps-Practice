@@ -130,60 +130,65 @@ func (re *RuleEngine) validateRule(r Rule, idx int) (Rule, error) {
 // determined attacker with write access to rules.json can bypass it. The
 // real mitigation is file-permission hardening (see README Security Model).
 func validateActionSafety(ruleName, action string) error {
-	patterns := []string{
-		"rm -rf /",
-		"rm -rf ~",
-		"rm -rf $home",
-		"mkfs",
-		"dd if=",
-		"> /dev/sda",
-		"> /dev/nvme",
-		// Pipe-to-shell patterns: match regardless of what precedes the pipe
-		// so that "curl <url> | sh" and "wget <url>|bash" are both caught.
-		"| sh",
-		"| bash",
-		"|sh",
-		"|bash",
-	}
-	lower := strings.ToLower(action)
-	for _, p := range patterns {
-		match := strings.Contains(lower, p)
-		if p == "rm -rf /" {
-			match, _ = regexp.MatchString(`rm -rf /($|[[:space:];&|<>])`, lower)
-		} else if p == "mkfs" {
-			match = hasMkfsCommand(lower)
-		}
-		if match {
-			return fmt.Errorf(
-				"rule %q: action contains a blocklisted destructive pattern %q; "+
-					"review rules.json and restrict its file permissions (see README Security Model)",
-				ruleName, p,
-			)
-		}
+	if p := actionPattern(strings.ToLower(action)); p != "" {
+		return fmt.Errorf(
+			"rule %q: action contains a blocklisted destructive pattern %q; "+
+				"review rules.json and restrict its file permissions (see README Security Model)",
+			ruleName, p,
+		)
 	}
 	return nil
 }
 
-// hasMkfsCommand scans shell words and separators, not the full shell grammar.
-func hasMkfsCommand(action string) bool {
-	command := true
-	started := false
+// actionPattern scans shell words and separators, not the full shell grammar.
+func actionPattern(action string) string {
+	command, started := true, false
 	var word strings.Builder
 	var quote byte
-	check := func() bool {
+	var name, arg, redirect, pipe, found string
+	check := func() {
 		if !started {
-			return false
+			return
 		}
-		name := word.String()
-		if i := strings.LastIndexByte(name, '/'); i >= 0 {
-			name = name[i+1:]
+		w := word.String()
+		base := w
+		if i := strings.LastIndexByte(base, '/'); i >= 0 {
+			base = base[i+1:]
 		}
-		match, _ := regexp.MatchString(`^mkfs(\.[[:alnum:]_-]+)?$`, name)
-		found := command && match
-		command = false
+		if redirect == ">" {
+			for _, device := range []string{"/dev/sda", "/dev/nvme"} {
+				if strings.HasPrefix(w, device) && found == "" {
+					found = "> " + device
+				}
+			}
+			redirect = ""
+		} else if command {
+			name, arg, command = base, "", false
+			match, _ := regexp.MatchString(`^mkfs(\.[[:alnum:]_-]+)?$`, base)
+			if match && found == "" {
+				found = "mkfs"
+			}
+			if pipe != "" && (base == "sh" || base == "bash") && found == "" {
+				found = pipe + base
+			}
+			pipe = ""
+		} else {
+			if name == "rm" && arg == "-rf" && found == "" {
+				if w == "/" {
+					found = "rm -rf /"
+				} else if strings.HasPrefix(w, "~") {
+					found = "rm -rf ~"
+				} else if strings.HasPrefix(w, "$home") {
+					found = "rm -rf $home"
+				}
+			}
+			if name == "dd" && strings.HasPrefix(w, "if=") && found == "" {
+				found = "dd if="
+			}
+			arg = w
+		}
 		started = false
 		word.Reset()
-		return found
 	}
 	for i := 0; i < len(action); i++ {
 		c := action[i]
@@ -204,21 +209,28 @@ func hasMkfsCommand(action string) bool {
 			continue
 		}
 		if c == '\'' || c == '"' {
-			quote = c
-			started = true
+			quote, started = c, true
 		} else if strings.ContainsRune(" \t\r\n;|&<>", rune(c)) {
-			if check() {
-				return true
+			check()
+			if c == '>' {
+				redirect = ">"
 			}
 			if strings.ContainsRune("\n;|&", rune(c)) {
-				command = true
+				command, redirect, pipe = true, "", ""
+				if c == '|' {
+					pipe = "|"
+					if i+1 < len(action) && action[i+1] == ' ' {
+						pipe = "| "
+					}
+				}
 			}
 		} else {
 			started = true
 			word.WriteByte(c)
 		}
 	}
-	return check()
+	check()
+	return found
 }
 
 // validateWatchPath rejects watch_path values that target protected OS

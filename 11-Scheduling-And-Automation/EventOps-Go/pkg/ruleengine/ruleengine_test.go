@@ -51,6 +51,37 @@ func TestValidateActionSafety(t *testing.T) {
 	}
 }
 
+func TestLoadFromConfig_ActionBoundaries(t *testing.T) {
+	re := NewRuleEngine()
+	safe := Rule{Name: "safe", Type: "webhook", Endpoint: "/safe", Action: "echo hello"}
+	for _, action := range []string{"echo 'rm -rf /'", "echo 'dd if='", "echo 'mkfs'", "echo x | sha256sum", `echo '> /dev/sda'`, `echo '| sh'`} {
+		r := safe
+		r.Action = action
+		got, err := re.LoadFromConfig(&Config{Rules: []Rule{r}})
+		if err != nil || len(got) != 1 || got[0] != r {
+			t.Errorf("%q: got %v, %v", action, got, err)
+		}
+	}
+	_, _ = re.LoadFromConfig(&Config{Rules: []Rule{safe}})
+	for _, tc := range []struct{ action, pattern string }{
+		{`'rm' -rf />log`, "rm -rf /"}, {`rm -rf ~`, "rm -rf ~"},
+		{`rm -rf $HOME`, "rm -rf $home"}, {`'mkfs' /dev/sda`, "mkfs"},
+		{`'dd' if=/dev/zero`, "dd if="}, {`echo x > /dev/sda`, "> /dev/sda"},
+		{`echo x > /dev/nvme0`, "> /dev/nvme"}, {`echo x | sh`, "| sh"},
+		{`echo x|bash`, "|bash"},
+	} {
+		bad := Rule{Name: "danger", Type: "webhook", Endpoint: "/danger", Action: tc.action}
+		got, err := re.LoadFromConfig(&Config{Rules: []Rule{bad}})
+		want := `rule "danger": action contains a blocklisted destructive pattern "` + tc.pattern + `"; review rules.json and restrict its file permissions (see README Security Model)`
+		if got != nil || err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, %v; want %s", tc.action, got, err, want)
+		}
+		if matched := re.MatchWebhook("/safe"); matched == nil || *matched != safe || re.MatchWebhook("/danger") != nil {
+			t.Errorf("%q changed stored rules", tc.action)
+		}
+	}
+}
+
 func TestValidateWatchPath(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		blocked := []string{
