@@ -116,7 +116,7 @@ func TestValidateWatchPath(t *testing.T) {
 
 func TestLoadFromConfig_MkfsAction(t *testing.T) {
 	re := NewRuleEngine()
-	for _, action := range []string{"echo mkfs", `echo "mkfs.ext4 /dev/sdb"`, `echo "text; mkfs /dev/sdb"`, "echo hello"} {
+	for _, action := range []string{"echo mkfs", `echo "mkfs.ext4 /dev/sdb"`, `echo "text; mkfs /dev/sdb"`, `echo 'text; mkfs'`, `echo text\; mkfs /dev/sdb`, "echo hello"} {
 		safe := Rule{Name: "safe", Type: "webhook", Endpoint: "/safe", Action: action}
 		got, err := re.LoadFromConfig(&Config{Rules: []Rule{safe}})
 		if err != nil || len(got) != 1 || got[0] != safe {
@@ -127,6 +127,7 @@ func TestLoadFromConfig_MkfsAction(t *testing.T) {
 	for _, action := range []string{
 		"mkfs.ext4 /dev/sdb", "/sbin/mkfs.ext4 /dev/sdb", " MKFS /dev/sdb",
 		"echo ok; mkfs.ext4 /dev/sdb", "echo ok | /sbin/mkfs.ext4 /dev/sdb",
+		`'/sbin/mkfs.ext4' /dev/sdb`, `"/sbin/mkfs.ext4" /dev/sdb`, `mk\fs.ext4 /dev/sdb`,
 	} {
 		bad := Rule{Name: "danger", Type: "webhook", Endpoint: "/danger", Action: action}
 		got, err := re.LoadFromConfig(&Config{Rules: []Rule{bad}})

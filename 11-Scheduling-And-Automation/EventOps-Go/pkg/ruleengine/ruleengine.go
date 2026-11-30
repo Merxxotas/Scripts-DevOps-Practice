@@ -151,8 +151,7 @@ func validateActionSafety(ruleName, action string) error {
 		if p == "rm -rf /" {
 			match, _ = regexp.MatchString(`rm -rf /($|[[:space:];&|<>])`, lower)
 		} else if p == "mkfs" {
-			unquoted := regexp.MustCompile(`"[^"]*"|'[^']*'`).ReplaceAllString(lower, "quoted")
-			match, _ = regexp.MatchString(`(^|[;&|\n])[[:space:]]*([^[:space:];&|"']*/)?mkfs(\.[[:alnum:]_-]+)?($|[[:space:];&|<>])`, unquoted)
+			match = hasMkfsCommand(lower)
 		}
 		if match {
 			return fmt.Errorf(
@@ -163,6 +162,63 @@ func validateActionSafety(ruleName, action string) error {
 		}
 	}
 	return nil
+}
+
+// hasMkfsCommand scans shell words and separators, not the full shell grammar.
+func hasMkfsCommand(action string) bool {
+	command := true
+	started := false
+	var word strings.Builder
+	var quote byte
+	check := func() bool {
+		if !started {
+			return false
+		}
+		name := word.String()
+		if i := strings.LastIndexByte(name, '/'); i >= 0 {
+			name = name[i+1:]
+		}
+		match, _ := regexp.MatchString(`^mkfs(\.[[:alnum:]_-]+)?$`, name)
+		found := command && match
+		command = false
+		started = false
+		word.Reset()
+		return found
+	}
+	for i := 0; i < len(action); i++ {
+		c := action[i]
+		if c == '\\' && quote != '\'' && i+1 < len(action) {
+			if quote == 0 || strings.ContainsRune(`\"$`+"`"+"\n", rune(action[i+1])) {
+				i++
+				started = true
+				word.WriteByte(action[i])
+				continue
+			}
+		}
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			} else {
+				word.WriteByte(c)
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote = c
+			started = true
+		} else if strings.ContainsRune(" \t\r\n;|&<>", rune(c)) {
+			if check() {
+				return true
+			}
+			if strings.ContainsRune("\n;|&", rune(c)) {
+				command = true
+			}
+		} else {
+			started = true
+			word.WriteByte(c)
+		}
+	}
+	return check()
 }
 
 // validateWatchPath rejects watch_path values that target protected OS
