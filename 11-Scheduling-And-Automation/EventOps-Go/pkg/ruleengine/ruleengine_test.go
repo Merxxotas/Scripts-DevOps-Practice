@@ -122,7 +122,10 @@ func TestLoadFromConfig_RootAction(t *testing.T) {
 		t.Fatalf("safe cleanup: got %v, %v", got, err)
 	}
 
-	for _, action := range []string{"rm -rf /", "RM -RF /", "echo ok; rm -rf /; echo done"} {
+	for _, action := range []string{
+		"rm -rf /", "RM -RF /", "echo ok; rm -rf /; echo done",
+		"rm -rf />cleanup.log", "rm -rf /<input",
+	} {
 		bad := Rule{Name: "danger", Type: "webhook", Endpoint: "/danger", Action: action}
 		got, err = re.LoadFromConfig(&Config{Rules: []Rule{bad}})
 		want := `rule "danger": action contains a blocklisted destructive pattern "rm -rf /"; ` +

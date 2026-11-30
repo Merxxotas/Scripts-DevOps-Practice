@@ -149,7 +149,7 @@ func validateActionSafety(ruleName, action string) error {
 	for _, p := range patterns {
 		match := strings.Contains(lower, p)
 		if p == "rm -rf /" {
-			match, _ = regexp.MatchString(`rm -rf /($|[[:space:];&|])`, lower)
+			match, _ = regexp.MatchString(`rm -rf /($|[[:space:];&|<>])`, lower)
 		}
 		if match {
 			return fmt.Errorf(
