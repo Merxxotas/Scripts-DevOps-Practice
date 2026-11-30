@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation/EventOps-Go/pkg/logger"
+	"github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation/EventOps-Go/pkg/metrics"
 )
 
 // DefaultActionTimeout bounds how long an action may run before it is killed.
@@ -33,9 +34,12 @@ func ExecuteSync(action string, ruleName string) Result {
 
 // ExecuteSyncTimeout runs a shell command synchronously, killing it after timeout.
 func ExecuteSyncTimeout(action string, ruleName string, timeout time.Duration) Result {
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return executeSyncContext(ctx, action, ruleName)
+	result := executeSyncContext(ctx, action, ruleName)
+	metrics.ObserveAction(result.Err == nil, ctx.Err() == context.DeadlineExceeded, time.Since(started))
+	return result
 }
 
 func executeSyncContext(ctx context.Context, action string, ruleName string) Result {
