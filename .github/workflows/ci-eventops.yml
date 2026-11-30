@@ -66,6 +66,10 @@ jobs:
           go vet ./...
 
       - name: Run Go Test Suite
+        shell: bash
         run: |
           cd 11-Scheduling-And-Automation/EventOps-Go
-          go test -race -v ./...
+          go test -race -v -coverpkg=./... -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out | tee coverage-summary.txt
+          awk '/^total:/ { found=1; if ($3+0 < 70) exit 1 } END { if (!found) exit 1 }' \
+            coverage-summary.txt

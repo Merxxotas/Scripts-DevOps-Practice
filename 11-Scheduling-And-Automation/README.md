@@ -159,6 +159,21 @@ The executor captures both `stdout` (standard output) and `stderr` (errors) from
 EventOps uses **GitHub Actions** to maintain code quality across both Python and Go implementations. Any pull requests or merges to the `main` branch trigger:
 - Multi-OS testing matrix (`ubuntu-24.04`, `macos-15`, `windows-2022`).
 - Python linting (`ruff`), Go vetting (`go vet`), and complete `pytest` & `go test` test suites.
+- Minimum aggregate coverage of **70%** for each edition, including all production modules.
+  Go coverage includes unit and integration tests and retains the race detector.
+
+Run the coverage gates locally from the corresponding edition directory:
+
+```bash
+# EventOps/ (install requirements.txt and requirements-dev.txt first)
+uv run pytest
+
+# EventOps-Go/ (Bash, including Git Bash on Windows)
+go test -race -v -coverpkg=./... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out | tee coverage-summary.txt
+awk '/^total:/ { found=1; if ($3+0 < 70) exit 1 } END { if (!found) exit 1 }' \
+  coverage-summary.txt
+```
 
 Look for the passing CI/CD badge at the top of the repository to confirm stability!
 
