@@ -106,17 +106,15 @@ func runStartCommand(args []string) {
 	metricsListener, err := net.Listen("tcp", metricsServer.Addr)
 	if err != nil {
 		logger.Error("Main", "Failed to bind metrics listener: %v", err)
-		fileWatcher.Stop()
-		_ = webhookServer.Stop()
-		os.Exit(1)
+	} else {
+		defer metricsListener.Close()
+		go func() {
+			if err := metricsServer.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("Main", "Metrics server failed: %v", err)
+			}
+		}()
+		logger.Info("Main", "Metrics listening on http://%s/metrics", metricsListener.Addr())
 	}
-	defer metricsListener.Close()
-	go func() {
-		if err := metricsServer.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("Main", "Metrics server failed: %v", err)
-		}
-	}()
-	logger.Info("Main", "Metrics listening on http://%s/metrics", metricsListener.Addr())
 	logger.Info("Main", "EventOps Daemon is now active and monitoring events.")
 
 	// Handle OS shutdown signals cleanly

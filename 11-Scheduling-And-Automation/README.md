@@ -143,7 +143,8 @@ Explore the comprehensive `docs/` folder for scenario guides and interactive tut
 
 The Go daemon serves `/metrics` on a separate listener at `127.0.0.1:9090`.
 Use `--metrics-address HOST:PORT` with `start` to change the bind address.
-The webhook address and HMAC authentication are unchanged.
+The webhook address and HMAC authentication are unchanged. If the metrics address cannot be
+bound, the error is logged and the webhook server and file watcher continue running.
 
 ```bash
 cd EventOps-Go
