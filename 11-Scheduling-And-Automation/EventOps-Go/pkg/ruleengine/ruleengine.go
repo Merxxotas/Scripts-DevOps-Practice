@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -146,7 +147,11 @@ func validateActionSafety(ruleName, action string) error {
 	}
 	lower := strings.ToLower(action)
 	for _, p := range patterns {
-		if strings.Contains(lower, p) {
+		match := strings.Contains(lower, p)
+		if p == "rm -rf /" {
+			match, _ = regexp.MatchString(`rm -rf /($|[[:space:];&|])`, lower)
+		}
+		if match {
 			return fmt.Errorf(
 				"rule %q: action contains a blocklisted destructive pattern %q; "+
 					"review rules.json and restrict its file permissions (see README Security Model)",

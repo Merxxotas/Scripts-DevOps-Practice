@@ -114,6 +114,31 @@ func TestValidateWatchPath(t *testing.T) {
 	}
 }
 
+func TestLoadFromConfig_RootAction(t *testing.T) {
+	re := NewRuleEngine()
+	safe := Rule{Name: "cleanup", Type: "webhook", Endpoint: "/cleanup", Action: "rm -rf /tmp/build"}
+	got, err := re.LoadFromConfig(&Config{Rules: []Rule{safe}})
+	if err != nil || len(got) != 1 || got[0] != safe {
+		t.Fatalf("safe cleanup: got %v, %v", got, err)
+	}
+
+	for _, action := range []string{"rm -rf /", "RM -RF /", "echo ok; rm -rf /; echo done"} {
+		bad := Rule{Name: "danger", Type: "webhook", Endpoint: "/danger", Action: action}
+		got, err = re.LoadFromConfig(&Config{Rules: []Rule{bad}})
+		want := `rule "danger": action contains a blocklisted destructive pattern "rm -rf /"; ` +
+			`review rules.json and restrict its file permissions (see README Security Model)`
+		if got != nil || err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, %v; want nil, %s", action, got, err, want)
+		}
+		if matched := re.MatchWebhook("/cleanup"); matched == nil || *matched != safe {
+			t.Errorf("%q changed existing rule: %v", action, matched)
+		}
+		if matched := re.MatchWebhook("/danger"); matched != nil {
+			t.Errorf("%q registered rejected rule: %v", action, matched)
+		}
+	}
+}
+
 func TestLoadFromConfig_Valid(t *testing.T) {
 	cfg := &Config{
 		Rules: []Rule{
