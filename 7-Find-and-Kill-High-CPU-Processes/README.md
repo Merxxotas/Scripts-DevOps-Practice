@@ -84,3 +84,12 @@ exercises parsing, guardrails and dry-run.
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Review candidates with dry-run before allowing process termination.
+- [ ] Use automatic killing only after validating thresholds and protected process exclusions.
+- [ ] Reserve force termination for an explicit operational exception.
+- [ ] Grant minimal process permissions and audit every termination attempt.

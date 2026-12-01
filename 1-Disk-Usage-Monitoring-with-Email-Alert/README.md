@@ -862,3 +862,12 @@ request.
 ## 📜 License
 
 This project is licensed under the [MIT License](../LICENSE).
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Run `--doctor` on the target host before scheduling and resolve missing dependencies.
+- [ ] Choose the notification transport explicitly and verify its delivery configuration.
+- [ ] Protect configuration files containing headers or tokens with restrictive permissions.
+- [ ] Remove test usage overrides; monitor failure exit codes and retain audit records.

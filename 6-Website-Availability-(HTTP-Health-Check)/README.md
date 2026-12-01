@@ -83,3 +83,12 @@ The Bash suite stubs `curl`; no network is used. The PowerShell suite mocks `Inv
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Set the target URL, expected status, and timeout explicitly.
+- [ ] Use dry-run to review configuration without making a network request.
+- [ ] Enable the documented certificate check when HTTPS expiry is part of the health policy.
+- [ ] Route unhealthy or unreachable results to alerting and retain audit records.

@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Production readiness checklists** provide module-specific deployment checks in all 11
+  module READMEs; they do not certify production readiness.
+
 - **GitHub Wiki synchronization** copies Markdown pages from `main` to the Wiki through a
   dedicated workflow; configure the required Wiki write token as described in `CONTRIBUTING.md`.
 

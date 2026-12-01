@@ -54,12 +54,26 @@ S14 — Each module README gains a "Production readiness" checklist section.
 | T9  | S9       | Separate Python and Go matrices in `ci-eventops.yml`  | done | a559657 |
 | T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | done (delivered PR102) | df43085, b3e54b2; merge75f6cb1 |
 | T11 | S12      | `docker-compose.dev.yml` for local observability      | done (delivered PR103) | 135d0f6; merge858e6b6 |
-| T12 | S13      | `sync-wiki.yml` workflow                              | partial (remote proof pending) | 5d90e51, cac9818 |
-| T13 | S14      | "Production readiness" checklists in module READMEs   | done (inline, structural pass) | 7fe068d |
+| T12 | S13      | `sync-wiki.yml` workflow                              | done (delivered PR104) | 2286286; mergec433528 |
+| T13 | S14      | "Production readiness" checklists in module READMEs   | delivery in progress | source7fe068d |
 
 ---
 
 ## Log
+
+### T12 verified remotely; T13 begins
+
+PR104 head228628618900dd8cddfb1dca2deac5848bfbf00c mergedc433528ffd4297603606717e0010b7a8d9218582.
+Copilot6136246827 noissues; GitGuardianSUCCESS; native0a0e8f22f2e82e68 approved/consumed.
+Parent and independent local YAML/Bash/empty-token checks passed. Remote run46711690147
+attempt1 failed exit1 missing secret; attempt2 failed exit128 authentication duringclone.
+No copy/push in those failures. Human configured real classic PAT public_repo with30day
+expiry December31 and explicitly requested recheck. Attempt3 SUCCESS for exactmergec433528.
+Read-only remote Wiki comparison: all39 source Markdown pages match remoteHEAD1b185f9
+byte-for-byte. No secret values read. Remote already synchronized; successful run proves
+clone/authentication/no-change path, not a new push. T12 delivery verified with this limit.
+T13 branch docs/audit-production-readiness from mainc433528, reuse7fe068d only.
+
 
 ### T11 delivery complete; T12 begins
 
