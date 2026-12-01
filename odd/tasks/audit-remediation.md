@@ -53,7 +53,7 @@ S14 — Each module README gains a "Production readiness" checklist section.
 | T8  | S8       | Add Go coverage gate >= 70% to CI + pytest equivalent | done | 51e5c0b |
 | T9  | S9       | Separate Python and Go matrices in `ci-eventops.yml`  | done | a559657 |
 | T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | done (delivered PR102) | df43085, b3e54b2; merge75f6cb1 |
-| T11 | S12      | `docker-compose.dev.yml` for local observability      | partial (independent proof pending) | 68c4d8d |
+| T11 | S12      | `docker-compose.dev.yml` for local observability      | verified; delivery in progress PR103 | 135d0f6 |
 | T12 | S13      | `sync-wiki.yml` workflow                              | partial (remote proof pending) | 5d90e51, cac9818 |
 | T13 | S14      | "Production readiness" checklists in module READMEs   | done (inline, structural pass) | 7fe068d |
 
@@ -75,6 +75,14 @@ entries; originals retained, shared .gitignore unchanged. Verified git check-ign
 T11 branch fix/audit-eventops-compose starts at main75f6cb1 and retains local T10
 closure071245d as984350b. Reuse existing68c4d8d, do not reimplement.
 T12 token setup/remote proof may require human action; do not read token contents.
+
+T11 parent and newly authorized independent live proof PASS on31530bc: Compose
+config/up/build/ps/down exit0; Prometheus targetUP, Grafana database/data sourceok,
+unsigned webhook401, loopback published ports only, metrics9090 unpublished.
+Native review-95b99cf11b8603b3 approved/consumed. R4-001 missingrestart/healthcheck
+informational, deferred. PR103 Copilotreview6136022067 on31530bc requested only
+tracking-table reconciliation; applied here. Runtime/container files unchanged.
+T11 is verified but delivery remains pending merge and exact postmerge CI.
 Risk: item5 (Compose/container delivery); item2 (Wiki credential/write boundary).
 
 
