@@ -83,6 +83,7 @@ The suite runs entirely under a temporary directory; no real system paths are to
 Complete these deployment checks; this checklist is not a production certification.
 
 - [ ] Review rotation and pruning with dry-run before changing application logs.
-- [ ] Select an application log outside protected roots and verify write permissions.
+- [ ] Select a permitted application log (for example, `/var/log/app/application.log`) and verify
+  write permissions; protected full-tree roots and exact roots remain blocked.
 - [ ] Verify compression tooling and the gzip/zip format expected by downstream consumers.
 - [ ] Confirm retention policy and investigate partial rotation failures through audit records.
