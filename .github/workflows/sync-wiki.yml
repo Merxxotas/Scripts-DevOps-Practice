@@ -1,0 +1,56 @@
+name: Sync GitHub Wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wiki/*.md'
+      - '.github/workflows/sync-wiki.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-wiki
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source pages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Sync Markdown pages
+        shell: bash
+        env:
+          WIKI_SYNC_TOKEN: ${{ secrets.WIKI_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$WIKI_SYNC_TOKEN" ]]; then
+            echo '::error::Set WIKI_SYNC_TOKEN with write access to the repository wiki.'
+            exit 1
+          fi
+          auth=$(printf 'x-access-token:%s' "$WIKI_SYNC_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          target=$(mktemp -d)
+          trap 'rm -rf "$target"' EXIT
+          git clone "https://github.com/${GITHUB_REPOSITORY}.wiki.git" "$target"
+          cp wiki/*.md "$target/"
+          git -C "$target" config user.name 'github-actions[bot]'
+          git -C "$target" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$target" add -- '*.md'
+          if git -C "$target" diff --cached --quiet; then
+            echo 'Wiki pages are already synchronized.'
+            exit 0
+          fi
+          source_revision=$(git rev-parse HEAD)
+          git -C "$target" commit -m "docs(wiki): sync pages from ${source_revision}"
+          git -C "$target" push origin HEAD

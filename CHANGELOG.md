@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **GitHub Wiki synchronization** copies Markdown pages from `main` to the Wiki through a
+  dedicated workflow; configure the required Wiki write token as described in `CONTRIBUTING.md`.
+
 - **EventOps development stack** runs EventOps-Go, Prometheus and Grafana with Docker Compose;
   host interfaces bind to loopback and the metrics listener stays inside the Compose network.
 
