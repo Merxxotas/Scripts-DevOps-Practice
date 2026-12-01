@@ -138,3 +138,12 @@ scan tree. It does not use `TMPDIR`; if staging fails, it exits before processin
 ## 📜 License
 
 This project is licensed under the [MIT License](../LICENSE).
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Review the deletion set with dry-run before enabling live cleanup.
+- [ ] Use an application directory outside protected roots and confirm retention settings.
+- [ ] Grant only the filesystem permissions required for the selected cleanup target.
+- [ ] Retain audit records and investigate exit code 2 as an incomplete cleanup.

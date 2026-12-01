@@ -78,3 +78,12 @@ exercises parsing, guardrails and dry-run).
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Verify the service identity and the execution account permissions on the target host.
+- [ ] Exercise dry-run before enabling automatic restart.
+- [ ] Choose retry count and delay for the service startup behavior.
+- [ ] Retain audit records and alert when recovery attempts fail.

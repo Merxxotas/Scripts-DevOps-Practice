@@ -88,3 +88,12 @@ real, hermetic git repositories (local bare "remotes"; host git config isolated 
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Review app directory, origin, branch, and backup directory with dry-run.
+- [ ] Verify the expected origin before allowing a live deployment.
+- [ ] Keep backup storage writable and validate restoration before relying on rollback.
+- [ ] Treat disabling rollback as an explicit exception and retain deployment audit records.

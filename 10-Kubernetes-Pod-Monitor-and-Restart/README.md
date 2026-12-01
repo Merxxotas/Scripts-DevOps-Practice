@@ -89,3 +89,12 @@ The suites stub `kubectl`; no cluster is required.
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Verify kubectl context, namespace, and execution identity before scheduling.
+- [ ] Review the label selector and restart threshold with dry-run.
+- [ ] Grant only the Kubernetes read/delete permissions required for the target namespace.
+- [ ] Use graceful deletion by default and audit any force-deletion exception.

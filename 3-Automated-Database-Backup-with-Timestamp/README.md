@@ -76,3 +76,12 @@ The suite stubs `mysqldump`/`pg_dump` on `PATH`, so no real database is needed.
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Verify the selected database dump client is installed and compatible with the server.
+- [ ] Supply database credentials through the documented environment-based configuration.
+- [ ] Review backup and retention paths with dry-run before enabling pruning.
+- [ ] Test restoration from a real backup and alert on dump, compression, or retention failures.

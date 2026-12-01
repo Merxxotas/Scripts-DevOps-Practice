@@ -215,3 +215,12 @@ This project is part of a DevOps learning curriculum. See individual files for l
 - [Module contract and ADRs (SPECS.md) →](SPECS.md)
 
 ---
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Choose the native, Python, or container deployment stage explicitly.
+- [ ] Set the watch interval and output format for the receiving monitoring system.
+- [ ] For Python changes, check Stage 2/Stage 3 parity with `sync-stage3.sh --check`.
+- [ ] For containers, verify the selected profile restrictions and health check.

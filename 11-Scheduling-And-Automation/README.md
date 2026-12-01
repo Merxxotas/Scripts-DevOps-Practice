@@ -273,3 +273,13 @@ are intentionally out of scope and would be required for a production system:
 This project was built using **Spec Driven Development (SDD)**. If you are interested in how the architecture was designed and implemented step-by-step, please refer to the following technical documents:
 - `SPECS.md`: Complete technical and architectural specifications.
 - `ROADMAP.md`: The phase-by-phase implementation checklist.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Use a dedicated low-privilege account and administrator-controlled rules.
+- [ ] Review actions as trusted shell commands; the blocklist is not a sandbox.
+- [ ] Require webhook HMAC authentication and isolate public access behind TLS and rate limits.
+- [ ] Keep metrics on loopback or an isolated scrape network; the endpoint has no authentication.
+- [ ] Replace development Compose settings before production use and retain external audit records.

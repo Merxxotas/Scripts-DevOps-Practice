@@ -77,3 +77,12 @@ The suite runs entirely under a temporary directory; no real system paths are to
 - [ROADMAP.md](ROADMAP.md) — phased milestones.
 - [CODESTYLE.md](CODESTYLE.md) — module conventions.
 - [docs/](docs/) — architecture comparison, scenarios, labs.
+
+## Production readiness
+
+Complete these deployment checks; this checklist is not a production certification.
+
+- [ ] Review rotation and pruning with dry-run before changing application logs.
+- [ ] Select an application log outside protected roots and verify write permissions.
+- [ ] Verify compression tooling and the gzip/zip format expected by downstream consumers.
+- [ ] Confirm retention policy and investigate partial rotation failures through audit records.
