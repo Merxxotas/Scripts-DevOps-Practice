@@ -61,6 +61,23 @@ S14 — Each module README gains a "Production readiness" checklist section.
 
 ## Log
 
+### L7 — 2026-12-01 · Sequential T11–T13 authorization
+
+"Si, entonces trabajemos según tu recomendación: exclusión local exacta de esos tres archivos y luego T11 → T12 → T13, con un PR por tarea."
+
+"Empecemos a trabajar, Dale."
+
+This supersedes the T10 stop for these three tasks only. Separate focused PRs,
+applicable independent/native review, exact-head CI and postmerge verification.
+Waits remain capped at five minutes; no secrets reads or automatic advisory fixes.
+Three completed local records excluded by exact root-anchored .git/info/exclude
+entries; originals retained, shared .gitignore unchanged. Verified git check-ignore.
+T11 branch fix/audit-eventops-compose starts at main75f6cb1 and retains local T10
+closure071245d as984350b. Reuse existing68c4d8d, do not reimplement.
+T12 token setup/remote proof may require human action; do not read token contents.
+Risk: item5 (Compose/container delivery); item2 (Wiki credential/write boundary).
+
+
 ### T10 delivery complete — PR102
 
 PR102 delivered ONLY S10/S11 on current main; no T11–T13 implementation included.
