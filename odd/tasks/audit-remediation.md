@@ -52,7 +52,7 @@ S14 — Each module README gains a "Production readiness" checklist section.
 | T7  | S4       | Dynamic port allocation in `integration_test.go`      | done    | bf92e86  |
 | T8  | S8       | Add Go coverage gate >= 70% to CI + pytest equivalent | done | 51e5c0b |
 | T9  | S9       | Separate Python and Go matrices in `ci-eventops.yml`  | done | a559657 |
-| T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | done | 73f85b0, 49653bc |
+| T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | delivery in progress | df43085, b3e54b2 |
 | T11 | S12      | `docker-compose.dev.yml` for local observability      | partial (independent proof pending) | 68c4d8d |
 | T12 | S13      | `sync-wiki.yml` workflow                              | partial (remote proof pending) | 5d90e51, cac9818 |
 | T13 | S14      | "Production readiness" checklists in module READMEs   | done (inline, structural pass) | 7fe068d |
@@ -82,6 +82,16 @@ T10 delivery branch: fix/audit-eventops-metrics, based on origin/main.
 Preserve three pre-existing untracked task documents and main's corrected ruleengine.
 Only existing T10 commits73f85b0/b84e9f7 will be integrated. T11–T13 remain deferred.
 Earlier quota exceptions do not prove a Copilot response for this new PR.
+
+Integrated without conflicts as df43085/b3e54b2; ruleengine tree identical to base.
+Parent and independent Go vet/race suites PASS:40 top-level tests,7 packages,
+75.1% coverage (70% gate passed). Public help shows the flag/default.
+One differential script compared executor success/failure and webhook GET/unsigned
+POST on base and candidate: same result stdout/stderr/exit, HTTP405/401 bodies.
+Original implementation RED/GREEN evidence remains in L4; no reimplementation.
+Delivery slice includes one cohesive metrics behavior (~330 source/doc lines plus
+historical tracking document and dependency sums). Tracking history is retained
+for required continuity; no T11–T13 implementation enters this PR.
 Risk: item3 (shared webhook/executor instrumentation); item5 (Prometheus dependency).
 
 
