@@ -12,6 +12,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **EventOps-Go** exposes bounded Prometheus webhook and executor counters and histograms
+  at `127.0.0.1:9090/metrics`. `start --metrics-address HOST:PORT` overrides the bind.
+  A metrics bind failure is logged without stopping webhook or file monitoring.
+
 ## [2.0.0] - 2026-11-27
 
 Repository release since v1.0.0: breaking EventOps webhook authentication and safer cleanup,
