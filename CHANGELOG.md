@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **EventOps development stack** runs EventOps-Go, Prometheus and Grafana with Docker Compose;
+  host interfaces bind to loopback and the metrics listener stays inside the Compose network.
+
 - **EventOps-Go** exposes bounded Prometheus webhook and executor counters and histograms
   at `127.0.0.1:9090/metrics`. `start --metrics-address HOST:PORT` overrides the bind.
   A metrics bind failure is logged without stopping webhook or file monitoring.
