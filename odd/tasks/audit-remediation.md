@@ -52,14 +52,61 @@ S14 — Each module README gains a "Production readiness" checklist section.
 | T7  | S4       | Dynamic port allocation in `integration_test.go`      | done    | bf92e86  |
 | T8  | S8       | Add Go coverage gate >= 70% to CI + pytest equivalent | done | 51e5c0b |
 | T9  | S9       | Separate Python and Go matrices in `ci-eventops.yml`  | done | a559657 |
-| T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | delivery in progress | df43085, b3e54b2 |
-| T11 | S12      | `docker-compose.dev.yml` for local observability      | partial (independent proof pending) | 68c4d8d |
+| T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | done (delivered PR102) | df43085, b3e54b2; merge75f6cb1 |
+| T11 | S12      | `docker-compose.dev.yml` for local observability      | verified; delivery in progress PR103 | 135d0f6 |
 | T12 | S13      | `sync-wiki.yml` workflow                              | partial (remote proof pending) | 5d90e51, cac9818 |
 | T13 | S14      | "Production readiness" checklists in module READMEs   | done (inline, structural pass) | 7fe068d |
 
 ---
 
 ## Log
+
+### L7 — 2026-12-01 · Sequential T11–T13 authorization
+
+"Si, entonces trabajemos según tu recomendación: exclusión local exacta de esos tres archivos y luego T11 → T12 → T13, con un PR por tarea."
+
+"Empecemos a trabajar, Dale."
+
+This supersedes the T10 stop for these three tasks only. Separate focused PRs,
+applicable independent/native review, exact-head CI and postmerge verification.
+Waits remain capped at five minutes; no secrets reads or automatic advisory fixes.
+Three completed local records excluded by exact root-anchored .git/info/exclude
+entries; originals retained, shared .gitignore unchanged. Verified git check-ignore.
+T11 branch fix/audit-eventops-compose starts at main75f6cb1 and retains local T10
+closure071245d as984350b. Reuse existing68c4d8d, do not reimplement.
+T12 token setup/remote proof may require human action; do not read token contents.
+
+T11 parent and newly authorized independent live proof PASS on31530bc: Compose
+config/up/build/ps/down exit0; Prometheus targetUP, Grafana database/data sourceok,
+unsigned webhook401, loopback published ports only, metrics9090 unpublished.
+Native review-95b99cf11b8603b3 approved/consumed. R4-001 missingrestart/healthcheck
+informational, deferred. PR103 Copilotreview6136022067 on31530bc requested only
+tracking-table reconciliation; applied here. Runtime/container files unchanged.
+T11 is verified but delivery remains pending merge and exact postmerge CI.
+Risk: item5 (Compose/container delivery); item2 (Wiki credential/write boundary).
+
+
+### T10 delivery complete — PR102
+
+PR102 delivered ONLY S10/S11 on current main; no T11–T13 implementation included.
+Headbf0eeb16cc71d5a09f2f1908ccc89c3287afe613: push46689997106 and
+PR46690013897 SUCCESS24checks. Copilotreview6135448128 completed for exacthead:
+No open issues, no inline suggestions. No quota exception used. Exposure note
+acknowledged in comment7317656521: loopback default, explicit private override,
+no deployment/port publication, official Prometheus client, passing scrape tests.
+Native review-1ba9cea510ad399f APPROVED, acknowledged and consumed.
+Independent S10/S11 met:40tests7packages75.1%coverage, vet/race/help pass.
+Public differential executor results and HTTP405/401 body outputs match base.
+Authorized admin approval bypass used; merge75f6cb1a18721a49dfea1d000e6c0ef46c1221d6.
+Postmerge run46691592288 completed SUCCESS for that exact mergecommit, all12jobs.
+One review-event wait timed out300s; fresh timeline showed Copilotworkstarted,
+next bounded wait received review after65s. No checks failed; no quota inference.
+Ruleengine remains identical to mainPR100. Three untracked taskdocs hashes unchanged.
+Known globalregistry/count2 and timeoutclassification advisories remain deferred.
+STOP after T10 per explicit human instruction. T11 independent Compose proof,
+T12 token/remote Wiki proof and T13 delivery require a new human decision.
+This local tracking closure commit is not pushed; main retains the reviewed PR content.
+
 
 ### L6 — 2026-12-01 · T10 delivery authorization
 
