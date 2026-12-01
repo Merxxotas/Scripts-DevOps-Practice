@@ -53,13 +53,24 @@ S14 — Each module README gains a "Production readiness" checklist section.
 | T8  | S8       | Add Go coverage gate >= 70% to CI + pytest equivalent | done | 51e5c0b |
 | T9  | S9       | Separate Python and Go matrices in `ci-eventops.yml`  | done | a559657 |
 | T10 | S10,S11  | Prometheus metrics package + `/metrics` endpoint      | done (delivered PR102) | df43085, b3e54b2; merge75f6cb1 |
-| T11 | S12      | `docker-compose.dev.yml` for local observability      | verified; delivery in progress PR103 | 135d0f6 |
+| T11 | S12      | `docker-compose.dev.yml` for local observability      | done (delivered PR103) | 135d0f6; merge858e6b6 |
 | T12 | S13      | `sync-wiki.yml` workflow                              | partial (remote proof pending) | 5d90e51, cac9818 |
 | T13 | S14      | "Production readiness" checklists in module READMEs   | done (inline, structural pass) | 7fe068d |
 
 ---
 
 ## Log
+
+### T11 delivery complete; T12 begins
+
+PR103 merged858e6b6b33eae76196a981f20f0753874fa760cc. Finalhead5e00160 CI46698213374
+SUCCESS; Copilot6136022067 tracking finding applied and replied. Native95b99
+approved/consumed; final assessment already_reviewed. Postmerge46698657675 SUCCESS
+for exact858e6b6. Parent and independent live Compose proof passed; teardown complete.
+T12 branch ci/audit-wiki-sync starts from this main. Existing5d90e51/cac9818 will
+be reused; no prior token metadata denial will be retried and no secrets read.
+T13 remains after T12, not included in this delivery.
+
 
 ### L7 — 2026-12-01 · Sequential T11–T13 authorization
 
