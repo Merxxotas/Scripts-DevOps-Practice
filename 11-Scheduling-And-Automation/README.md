@@ -139,6 +139,33 @@ Explore the comprehensive `docs/` folder for scenario guides and interactive tut
 
 ---
 
+## Prometheus metrics (Go edition)
+
+The Go daemon serves `/metrics` on a separate listener at `127.0.0.1:9090`.
+Use `--metrics-address HOST:PORT` with `start` to change the bind address.
+The webhook address and HMAC authentication are unchanged. If the metrics address cannot be
+bound, the error is logged and the webhook server and file watcher continue running.
+
+```bash
+cd EventOps-Go
+go run . start --metrics-address 127.0.0.1:9090
+# From another terminal:
+curl http://127.0.0.1:9090/metrics
+```
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `eventops_webhook_requests_total` | `code`, `method` | Handled webhook requests |
+| `eventops_webhook_duration_seconds` | `code`, `method` | Webhook handling histogram |
+| `eventops_executor_actions_total` | `outcome` | Completed action attempts |
+| `eventops_executor_duration_seconds` | `outcome` | Action duration histogram |
+
+Action outcomes are `success`, `failure`, or `timeout`. Metrics never include rule names,
+commands, request paths, bodies, or secrets. They reset when the daemon restarts.
+The scrape endpoint has no authentication: keep the loopback default on hosts.
+A container deployment may explicitly bind `0.0.0.0:9090` on a private network for Prometheus;
+do not publish that port to an untrusted network.
+
 ## 📝 Logging & Auditing
 
 Every action EventOps takes—whether it's catching a webhook, detecting a file change, or executing a script—is meticulously recorded in `eventops.log`.

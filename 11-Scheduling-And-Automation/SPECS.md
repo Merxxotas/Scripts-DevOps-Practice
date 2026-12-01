@@ -87,6 +87,16 @@ otherwise pin a worker thread.
 - **Asynchronous Execution**: Uses Python's `threading.Thread` to run the subprocess so that long-running scripts do not block the HTTP server or the filesystem watcher from receiving new events.
 - **Logging**: Captures `stdout` and `stderr` from the shell script and pipes them securely into `eventops.log` for auditability.
 
+### 5.5 Prometheus Metrics (Go edition)
+
+- A separate HTTP listener serves `/metrics` at `127.0.0.1:9090` by default.
+- `start --metrics-address HOST:PORT` changes only the metrics listener.
+- Webhook counters and duration histograms use only HTTP status and method labels.
+- Executor counters and duration histograms use `success`, `failure`, or `timeout` outcomes.
+- Metrics exclude rule names, commands, request paths, bodies, and secrets.
+- A metrics bind failure is logged; webhook and file monitoring continue running.
+- The unauthenticated scrape endpoint must stay on loopback or a trusted private network.
+
 ## 6. Execution Flow Example
 1. User runs `python eventops.py start`.
 2. `eventops.py` reads `rules.json`.

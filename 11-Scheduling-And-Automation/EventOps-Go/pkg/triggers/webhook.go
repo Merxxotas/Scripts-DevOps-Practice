@@ -18,6 +18,7 @@ import (
 
 	"github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation/EventOps-Go/pkg/executor"
 	"github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation/EventOps-Go/pkg/logger"
+	"github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation/EventOps-Go/pkg/metrics"
 	"github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation/EventOps-Go/pkg/ruleengine"
 )
 
@@ -73,7 +74,7 @@ func (ws *WebhookServer) Start() error {
 
 	addr := fmt.Sprintf("%s:%d", ws.host, ws.port)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", ws.handleRequest)
+	mux.Handle("/", metrics.Webhook(http.HandlerFunc(ws.handleRequest)))
 
 	ws.server = &http.Server{
 		Addr:              addr,
