@@ -101,6 +101,19 @@ gh run list --workflow ci-eventops.yml --branch main --limit 1
 
 ---
 
+## GitHub Wiki synchronization
+
+The `sync-wiki.yml` workflow copies `wiki/*.md` to the GitHub Wiki after a push to `main`.
+Initialize the Wiki in GitHub first and configure the repository Actions secret `WIKI_SYNC_TOKEN`
+with a token permitted to write to the wiki repository (for example, a classic PAT with `repo`
+scope). Do not store the token in files or remote URLs. The default workflow token is not assumed
+to grant wiki write access. Source-page deletions are not propagated automatically; remove obsolete
+Wiki pages separately after review. Unchanged pages produce no new commit.
+
+The workflow runs only on `main`, serializes sync runs, and fails clearly when its secret is absent.
+A successful local syntax check does not prove remote write permission; verify the first authorized
+post-merge workflow run before relying on automatic synchronization.
+
 ## Commits
 
 ```
