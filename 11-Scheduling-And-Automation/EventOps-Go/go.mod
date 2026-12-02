@@ -3,7 +3,7 @@ module github.com/Merxxotas/Scripts-DevOps-Practice/11-Scheduling-And-Automation
 go 1.26.5
 
 require (
-	github.com/fsnotify/fsnotify v1.7.0
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/prometheus/client_golang v1.23.2
 )
 
