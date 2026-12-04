@@ -1,8 +1,5 @@
 # ============================================================================
-# Docker Ignore File
-# 
-# These files/directories are excluded from the Docker build context
-# This makes builds faster and keeps the image clean
+# Docker Ignore File (build context: 5-CPU-and-Memory-Usage-Monitor/)
 # ============================================================================
 
 # Python cache files
@@ -27,42 +24,37 @@ dist/
 # Testing
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 .tox/
 .nox/
 
-# IDE files
+# IDE and VCS files
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# Git
 .git/
 .gitignore
 
-# Docker files (don't include these in the build context)
-Dockerfile
-docker-compose.yml
-.dockerignore
-
-# Documentation (not needed in the image)
-*.md
+# Unneeded module stages and docs (keep Stage2-Python-Unified/README.md for hatchling)
+Stage1-Native-Scripts/
+Stage3-Containerization/
+Stage4-CI-CD-Pipeline/
+tests/
 docs/
-
-# README.md is the readme the package metadata points at, so hatchling needs
-# it in the build context even though the other markdown is excluded.
-!README.md
+*.md
+!Stage2-Python-Unified/README.md
+Stage2-Python-Unified/tests/
+Stage2-Python-Unified/README-Use-Cases.md
 
 # Logs (will be mounted as volume)
 logs/*.json
 logs/*.csv
 
-# OS files
+# OS and temporary files
 .DS_Store
 Thumbs.db
-
-# Temporary files
 *.tmp
 *.temp

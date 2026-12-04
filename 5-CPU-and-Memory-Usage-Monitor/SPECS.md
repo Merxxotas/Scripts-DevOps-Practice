@@ -15,7 +15,7 @@ The module ships three implementations of the same tool:
 | Stage | Implementation | Runtime |
 | :--- | :--- | :--- |
 | 1 | Native scripts | Bash 4+ / PowerShell 5.1+ |
-| 2 | Unified package | Python 3.9+ |
+| 2 | Unified package | Python 3.10+ |
 | 3 | Container image | Alpine 3.18+ |
 
 Stage 4 is the CI pipeline, which lives at the repository root rather than
@@ -37,20 +37,19 @@ inside the module.
 ├── docs/                          # ARCHITECTURE_COMPARISON, SCENARIOS, labs
 ├── Stage1-Native-Scripts/         # system_monitor.sh, system_monitor.ps1
 ├── Stage2-Python-Unified/         # src/system_monitor, tests, pyproject.toml
-├── Stage3-Containerization/       # the same package plus Dockerfile and compose
+├── Stage3-Containerization/       # Dockerfile, compose profiles, Docker docs
 └── Stage4-CI-CD-Pipeline/         # documentation of the root workflow
 ```
 
-Stage 2 and Stage 3 each carry their own copy of the `system_monitor`
-package. They are kept byte-identical on purpose: the Stage 3 Dockerfile
-installs the package from **its own** `src/` tree, so both are linted and
-tested independently.
+`Stage3-Containerization/Dockerfile` builds and installs the `system_monitor`
+package directly from `Stage2-Python-Unified/` using the module root as its
+build context, so there is a single Python source tree and test suite.
 
 ### Module boundaries
 
-Each stage is self-contained. No stage imports code from another; the
-Stage 2 and Stage 3 packages are copies rather than shared code, so either
-stage can be lifted out on its own.
+Each stage has a distinct responsibility. Stage 1 native scripts and the
+Stage 2 Python package are independent implementations, and Stage 3 packages
+Stage 2 directly into a container image.
 
 ---
 

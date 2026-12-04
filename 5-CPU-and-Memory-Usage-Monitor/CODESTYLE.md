@@ -77,7 +77,7 @@ export LC_ALL=C
 ## 5. Tests
 
 * The suite lives in [`tests/`](tests/) for the native scripts and in
-  `Stage2-Python-Unified/tests/` and `Stage3-Containerization/tests/` for
+  `Stage2-Python-Unified/tests/` for
   the Python package.
 * Every test exercises the public interface: the flags, the exit codes and
   the files the tool emits. Nothing asserts on internals.

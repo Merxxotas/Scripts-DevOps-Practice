@@ -76,15 +76,16 @@ cd Stage3-Containerization
 ### 2. Build the Docker Image
 
 ```bash
-# Build the image (this may take 2-3 minutes the first time)
-docker build -t system-monitor:latest .
+# Build the image using the parent module directory (containing Stage2-Python-Unified)
+docker build -f Dockerfile -t system-monitor:latest ..
 
 # Explanation:
 # docker build    - Command to build an image
+# -f Dockerfile   - Dockerfile in the current directory
 # -t              - Tag (name) for the image
 # system-monitor  - Image name
 # :latest         - Version tag
-# .               - Build context (current directory)
+# ..              - Build context (module root with Stage2-Python-Unified)
 ```
 
 ### 3. Run the Container
@@ -220,12 +221,15 @@ docker run --rm \
 Run tests inside a container:
 
 ```bash
-# Run unit tests
+# Build the test stage image and run unit tests
+docker build --target test -f Dockerfile -t system-monitor:test ..
 docker run --rm \
-  -v "$(pwd)/tests:/app/tests:ro" \
-  -v "$(pwd)/pyproject.toml:/app/pyproject.toml:ro" \
-  system-monitor:latest \
-  sh -c "pip install pytest pytest-cov && pytest tests/ -v"
+  -v "$(cd ../Stage2-Python-Unified && pwd)/tests:/app/tests:ro" \
+  -v "$(cd ../Stage2-Python-Unified && pwd)/pyproject.toml:/app/pyproject.toml:ro" \
+  -e PYTHONPATH=/app/src \
+  --entrypoint /opt/venv/bin/python \
+  system-monitor:test \
+  -m pytest /app/tests -v
 ```
 
 ---
@@ -264,7 +268,7 @@ docker-compose up -d
 # Start development container
 docker-compose --profile dev up
 
-# Edit src/system_monitor/cli.py on your host
+# Edit ../Stage2-Python-Unified/src/system_monitor/cli.py on your host
 # Changes are immediately reflected in the container
 
 # Stop when done
@@ -388,7 +392,7 @@ docker logs <container_id>
 **Solution**:
 ```bash
 # Force rebuild
-docker build --no-cache -t system-monitor:latest .
+docker build --no-cache -f Dockerfile -t system-monitor:latest ..
 
 # Clean up old images
 docker system prune -a
@@ -418,7 +422,7 @@ docker system prune -a
 
 ```bash
 # Create image (once)
-docker build -t system-monitor .
+docker build -f Dockerfile -t system-monitor ..
 
 # Create many containers from one image
 docker run system-monitor  # Container 1
@@ -473,10 +477,11 @@ Production service uses read-only root:
 read_only: true
 ```
 
-### 3. Minimal Capabilities
+### 3. Minimal Capabilities and PID Scope
 
-Drop all capabilities, add only what's needed:
+Drop all capabilities, add only what is needed, and share `pid: host` on `monitor-prod` when host process visibility is intended (omit `pid: host` to scope monitoring to container processes only):
 ```yaml
+pid: host
 cap_drop:
   - ALL
 cap_add:
@@ -500,7 +505,7 @@ deploy:
 
 ```bash
 # Build and run
-docker build -t sysmon . && docker run sysmon
+docker build -f Dockerfile -t sysmon .. && docker run sysmon
 
 # Interactive shell in container
 docker run -it --entrypoint sh sysmon

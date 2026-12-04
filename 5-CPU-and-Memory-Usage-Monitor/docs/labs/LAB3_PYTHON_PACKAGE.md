@@ -3,7 +3,7 @@
 > **Goal:** install the Python package, verify its tests, and build the
 > container image that ships it.
 >
-> **Time:** 20 minutes · **Prerequisites:** Python 3.9 or newer, `uv`,
+> **Time:** 20 minutes · **Prerequisites:** Python 3.10 or newer, `uv`,
 > and Docker for the last step.
 
 ---
@@ -123,7 +123,7 @@ All checks passed!
 ```
 
 Both gates run in CI, on three operating systems and three Python
-versions. Python 3.9 is always in the matrix because it is the floor
+versions. Python 3.10 is always in the matrix because it is the floor
 declared in `pyproject.toml`.
 
 ---
@@ -132,7 +132,7 @@ declared in `pyproject.toml`.
 
 ```bash
 cd ../Stage3-Containerization
-docker build -t system-monitor:lab .
+docker build -f Dockerfile -t system-monitor:lab ..
 ```
 
 Expected:
@@ -147,7 +147,8 @@ Successfully built ...
 Two details in that Dockerfile are worth knowing, because both were broken
 once:
 
-* The builder stage copies `pyproject.toml`, `README.md` **and** `src/`.
+* The builder stage uses the parent module directory (`..`) as its context and
+  copies `Stage2-Python-Unified/pyproject.toml`, `README.md`, **and** `src/`.
   The package metadata names `README.md` as the readme and hatchling builds
   the wheel from `src/system_monitor`, so the install fails without all
   three.
