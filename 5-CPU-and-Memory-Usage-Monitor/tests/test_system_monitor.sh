@@ -288,6 +288,87 @@ print('valid')
 }
 
 # ------------------------------------------------------------------------------
+# Test 10: Trailing value-taking flags fail cleanly (no unbound variable)
+# ------------------------------------------------------------------------------
+test_missing_trailing_option_values() {
+    local flag
+    for flag in --export -e --kill -k --kill-signal -s --restart -r --restart-cmd; do
+        capture "$flag"
+        assert_equals "1" "$LAST_EXIT_CODE" "Test 10 ($flag): trailing missing value exits 1"
+        assert_contains "$LAST_OUTPUT" "requires" "Test 10 ($flag): reports missing value"
+    done
+}
+
+# ------------------------------------------------------------------------------
+# Test 11: Empty-string option values are rejected cleanly
+# ------------------------------------------------------------------------------
+test_empty_option_values() {
+    local flag
+    for flag in --export --kill --kill-signal --restart --restart-cmd; do
+        capture "$flag" ""
+        assert_equals "1" "$LAST_EXIT_CODE" "Test 11 ($flag): empty value exits 1"
+        assert_contains "$LAST_OUTPUT" "requires" "Test 11 ($flag): reports empty value"
+    done
+}
+
+# Run a watch-mode invocation briefly, stop it with SIGTERM, and check output/exit.
+run_watch_briefly() {
+    local out_file="$1"
+    shift
+    "$MONITOR_SCRIPT" "$@" >"$out_file" 2>&1 &
+    local pid=$!
+    local i=0
+    while [[ $i -lt 30 ]]; do
+        if grep -q "Starting watch mode" "$out_file" 2>/dev/null; then
+            break
+        fi
+        if ! kill -0 "$pid" 2>/dev/null; then
+            break
+        fi
+        sleep 0.1
+        i=$((i + 1))
+    done
+    kill -TERM "$pid" 2>/dev/null || true
+    local ec=0
+    wait "$pid" || ec=$?
+    LAST_OUTPUT="$(cat "$out_file" 2>/dev/null || true)"
+    LAST_EXIT_CODE="$ec"
+}
+
+# ------------------------------------------------------------------------------
+# Test 12: --watch / -w as final flag defaults cleanly to 2s
+# ------------------------------------------------------------------------------
+test_watch_trailing_defaults_to_2s() {
+    local flag
+    for flag in --watch -w; do
+        local out_file="$TEST_SANDBOX/watch_${flag#-}.log"
+        run_watch_briefly "$out_file" "$flag"
+        assert_equals "0" "$LAST_EXIT_CODE" "Test 12 ($flag): trailing watch exits 0 on SIGTERM"
+        assert_contains "$LAST_OUTPUT" "refresh every 2s" \
+            "Test 12 ($flag): trailing watch defaults to 2s"
+    done
+
+    local watch_json="$TEST_SANDBOX/watch_after.json"
+    run_watch_briefly "$TEST_SANDBOX/watch_combo.log" --watch --export "$watch_json"
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 12 (--watch --export): exits 0 on SIGTERM"
+    assert_contains "$LAST_OUTPUT" "refresh every 2s" \
+        "Test 12 (--watch --export): defaults interval to 2s before --export"
+}
+
+# ------------------------------------------------------------------------------
+# Test 13: Valid --watch interval and --kill-signal remain supported
+# ------------------------------------------------------------------------------
+test_valid_watch_and_kill_signal_regression() {
+    run_watch_briefly "$TEST_SANDBOX/watch_custom.log" --watch 0.2
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 13a: --watch 0.2 exits 0 on SIGTERM"
+    assert_contains "$LAST_OUTPUT" "refresh every 0.2s" \
+        "Test 13b: --watch 0.2 honors custom interval"
+
+    assert_exit_code 1 "Test 13c: --kill-signal TERM --kill missing PID exits 1 via kill" \
+        "$MONITOR_SCRIPT" --kill-signal TERM --kill 999999999
+}
+
+# ------------------------------------------------------------------------------
 # Run the suite
 # ------------------------------------------------------------------------------
 test_help_output
@@ -300,6 +381,10 @@ test_export_to_directory
 test_disk_mount_points
 test_kill_missing_process
 test_locale_independence
+test_missing_trailing_option_values
+test_empty_option_values
+test_watch_trailing_defaults_to_2s
+test_valid_watch_and_kill_signal_regression
 
 echo ""
 echo "=============================================="

@@ -704,7 +704,7 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --watch|-w)
             WATCH_MODE=1
-            if [[ "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+            if [[ $# -ge 2 && "$2" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
                 INTERVAL="$2"
                 # Validate interval range (0.1s to 300s)
                 if awk "BEGIN {exit !($INTERVAL < 0.1)}"; then
@@ -725,7 +725,7 @@ while [[ $# -gt 0 ]]; do
             OUTPUT_FORMAT="csv"
             ;;
         --export|-e)
-            if [[ -n "$2" ]]; then
+            if [[ $# -ge 2 && -n "$2" ]]; then
                 EXPORT_PATH="$2"
                 shift
             else
@@ -734,7 +734,7 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --kill|-k)
-            if [[ -n "$2" ]]; then
+            if [[ $# -ge 2 && -n "$2" ]]; then
                 KILL_TARGET="$2"
                 shift
             else
@@ -743,7 +743,7 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --kill-signal|-s)
-            if [[ -n "$2" ]]; then
+            if [[ $# -ge 2 && -n "$2" ]]; then
                 KILL_SIGNAL="$2"
                 shift
             else
@@ -752,7 +752,7 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --restart|-r)
-            if [[ -n "$2" ]]; then
+            if [[ $# -ge 2 && -n "$2" ]]; then
                 RESTART_TARGET="$2"
                 shift
             else
@@ -761,7 +761,7 @@ while [[ $# -gt 0 ]]; do
             fi
             ;;
         --restart-cmd)
-            if [[ -n "$2" ]]; then
+            if [[ $# -ge 2 && -n "$2" ]]; then
                 RESTART_CMD="$2"
                 shift
             else

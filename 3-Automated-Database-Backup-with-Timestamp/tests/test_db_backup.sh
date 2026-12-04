@@ -25,6 +25,7 @@ PASSED_TESTS=0
 FAILED_TESTS=0
 
 LAST_STDOUT=""
+LAST_STDERR=""
 LAST_EXIT_CODE=0
 
 setup() {
@@ -107,6 +108,7 @@ run_backup() {
     "$BACKUP_SCRIPT" "$@" >"$stdout_file" 2>"$stderr_file" || exit_code=$?
 
     LAST_STDOUT="$(cat "$stdout_file" 2>/dev/null || true)"
+    LAST_STDERR="$(cat "$stderr_file" 2>/dev/null || true)"
     LAST_EXIT_CODE="$exit_code"
 }
 
@@ -487,6 +489,40 @@ test_json_csv_mutual() {
     assert_equals "1" "$LAST_EXIT_CODE" "Test MUTa: mutual exclusion exits 1"
 }
 
+test_missing_trailing_option_values() {
+    local flag
+    for flag in -t --db-type -n --db-name -u --db-user --db-password -d --backup-dir \
+        -r --retention-days -l --log-file; do
+        setup
+        run_backup "$flag"
+        assert_equals "1" "$LAST_EXIT_CODE" "Test 16 ($flag): trailing missing value exits 1"
+        assert_contains "$LAST_STDERR" "requires a value" \
+            "Test 16 ($flag): stderr reports missing value"
+        assert_equals "" "$LAST_STDOUT" "Test 16 ($flag): stdout is empty"
+        teardown
+    done
+}
+
+test_empty_option_values() {
+    local flag
+    for flag in -t -n -u --db-password -d -r -l; do
+        setup
+        run_backup --db-password secret --backup-dir "$TEST_SANDBOX/bk" "$flag" "" --dry-run
+        assert_equals "1" "$LAST_EXIT_CODE" "Test 17 ($flag): empty value exits 1"
+        assert_contains "$LAST_STDERR" "requires a value" \
+            "Test 17 ($flag): stderr reports empty value"
+        assert_equals "" "$LAST_STDOUT" "Test 17 ($flag): stdout is empty"
+        teardown
+    done
+}
+
+test_valid_zero_retention_regression() {
+    setup
+    run_backup --db-password secret --backup-dir "$TEST_SANDBOX/bk" --retention-days 0 --dry-run
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 18: zero retention-days dry-run exits 0"
+    teardown
+}
+
 test_help_menu
 test_unknown_flag
 test_missing_password
@@ -505,6 +541,9 @@ test_help_mentions_backends
 test_json_dry_run
 test_csv_dry_run
 test_json_csv_mutual
+test_missing_trailing_option_values
+test_empty_option_values
+test_valid_zero_retention_regression
 # Capture the subshell status without disabling errexit inside the probe.
 set +e
 test_lab2_walkthrough
