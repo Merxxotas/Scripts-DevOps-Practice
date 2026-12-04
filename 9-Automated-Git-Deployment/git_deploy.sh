@@ -42,6 +42,7 @@ FAILED_COUNT=0
 # Helpers
 # ------------------------------------------------------------------------------
 
+# Validate that an option flag has a following non-empty argument; invoke as `require_value "$@"`.
 require_value() {
     if [[ $# -lt 2 || -z "${2:-}" ]]; then
         printf "%bError: Option '%s' requires a value.%b\n" "$COLOR_RED" "$1" "$COLOR_RESET" >&2
@@ -146,23 +147,23 @@ parse_arguments() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -a|--app-dir)
-                require_value "$1" "$#"
+                require_value "$@"
                 APP_DIR="$2"
                 shift 2
                 ;;
             -r|--repo-url)
-                require_value "$1" "$#"
+                require_value "$@"
                 REPO_URL="$2"
                 REPO_URL_SET=true
                 shift 2
                 ;;
             -b|--branch)
-                require_value "$1" "$#"
+                require_value "$@"
                 BRANCH="$2"
                 shift 2
                 ;;
             --backup-dir)
-                require_value "$1" "$#"
+                require_value "$@"
                 BACKUP_DIR="$2"
                 shift 2
                 ;;
@@ -179,7 +180,7 @@ parse_arguments() {
                 shift
                 ;;
             --service)
-                require_value "$1" "$#"
+                require_value "$@"
                 SERVICE_NAME="$2"
                 shift 2
                 ;;
@@ -188,7 +189,7 @@ parse_arguments() {
                 shift
                 ;;
             --audit-log)
-                require_value "$1" "$#"
+                require_value "$@"
                 AUDIT_LOG="$2"
                 shift 2
                 ;;

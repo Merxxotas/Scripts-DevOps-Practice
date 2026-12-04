@@ -23,7 +23,7 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 | ID | Issue | PR Scope (`<= 400` lines) | Priority | Branch | Route | Risk Line | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | T1 | `#108` | Prune 23 closed `odd/` logs, add this plan, update `AGENTS.md` | Prep | `docs/odd-hardening-plan` | inline | `Risk: none` (pure archival removal + tracking doc; `size:exception` for deletions) | done (PR #125) |
-| T2 | `#109` | Fix `require_value "$1" "$#"` in modules 4, 7, 8, 9 + RED/GREEN tests | P0 | `fix/bash-require-value-guards` | inline | `Risk: item 3 (shared CLI parser)` | pending |
+| T2 | `#109` | Fix `require_value "$1" "$#"` in modules 4, 7, 8, 9 + RED/GREEN tests | P0 | `fix/bash-require-value-guards` | inline | `Risk: item 3 (shared CLI parser)` | done |
 | T3 | `#110` | Guard trailing flag `$2` in `db_backup.sh` and `system_monitor.sh` | P0 | `fix/bash-trailing-arg-guards` | inline | `Risk: item 3 (CLI flag parser)` | pending |
 | T4 | `#111` | Remove Stage 3 code mirror, `sync-stage3.sh`, `New-Addittions/`, broken `setup.sh` | P1 | `refactor/cpu-monitor-remove-stage3-mirror` | inline | `Risk: item 5 (container build context)` | pending |
 | T5 | `#112` | Fix `Show-DiskSection` + `Darwin` in `system_monitor.ps1`; `/proc/stat`, `((killed++))`, CSV `aggregate` in `.sh` | P0 | `fix/cpu-monitor-native-parity` | inline | `Risk: item 3 (Stage 1 output contract)` | pending |
@@ -63,3 +63,8 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 ### L2 — 2026-12-04 · PR #125 Copilot Review Closure & Prior Audit Handoff
 - **Prior `audit-remediation.md` closure:** `T1`–`T13` merged into `main` across PRs `#99`–`#105` through `5ee8791` (`T11` Compose via `#103`/`858e6b6`; `T12` `sync-wiki.yml` via `#104`/`c433528` with remote auth/clone verified on `main`; `T13` production-readiness checklists via `#105`/`5ee8791`). Remaining deferred follow-ups (EventOps-Go hardening and global metrics registry -> `#117`/`#118`/`#120`; Dockerfile/Compose validation and `sync-wiki.yml` orphan-page handling -> `#122`/`#124`) are tracked in Epic `#108`.
 - **Copilot review triage (`PR #125`):** Updated `T1` status to `done (PR #125)`, updated the stale `module-5-capstone-shipment.md` path reference in `CHANGELOG.md` to reference the archived record, and preserved the `audit-remediation.md` handoff above.
+
+### L3 — 2026-12-04 · Issue #109 (T2) — Bash `require_value` Guards
+- **Changes:** Replaced `require_value "$1" "$#"` with `require_value "$@"` across all 16 option-parsing call sites in `service_monitor.sh` (4), `kill_high_cpu.sh` (2), `log_rotate.sh` (4), and `git_deploy.sh` (6), and added regression tests for trailing missing values, empty-string values, and valid zero/option inputs across all four `tests/test_*.sh` suites.
+- **Verification:** Observed RED (`12`, `7`, `11`, `21` failures across modules 4/7/8/9), then GREEN (`74/0`, `84/0`, `94/0`, `124/0` pass/fail), `shellcheck -x` clean on all 8 scripts/tests, and differential checks against `main` confirmed unchanged exit codes/outputs for existing options.
+- **Risk:** `Risk: item 3 (shared CLI argument parsing across modules 4, 7, 8, and 9)`
