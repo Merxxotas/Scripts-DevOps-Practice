@@ -117,7 +117,7 @@ historical v1.1 label describes post-v1.0.0 work, not a separate released tag.
   map, and points at the single home of every other fact.
 
   Every section number (`§1`–`§10`, `§2.1`–`§2.10`, `§5.1`, `§5.2`) and every block quoted
-  verbatim as a specification in `odd/tasks/module-5-capstone-shipment.md` were preserved, so no
+  verbatim as a specification in the archived `module-5-capstone-shipment.md` task record were preserved, so no
   cross-reference in the repository broke.
 
 - **`CONTRIBUTING.md` §Code Standards is now the full shared baseline** — language and naming

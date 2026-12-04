@@ -8,7 +8,7 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 
 ## Specs
 
-- **S1 — Clean ODD baseline:** Remove the 23 completed historical tracking files in `odd/` (`odd/AUDIT-FOLLOW-UP.md` and the 22 closed `odd/tasks/*.md` records) while keeping `odd/METHODOLOGY.md` and updating [`AGENTS.md`](../../AGENTS.md) to point here.
+- **S1 — Clean ODD baseline:** Remove the 23 superseded historical tracking files in `odd/` (`odd/AUDIT-FOLLOW-UP.md` and the 22 prior `odd/tasks/*.md` records, migrating remaining `audit-remediation.md` closure/follow-ups below) while keeping `odd/METHODOLOGY.md` and updating [`AGENTS.md`](../../AGENTS.md) to point here.
 - **S2 — Public GitHub Issue tracking:** Track the entire hardening roadmap publicly via Tracking Epic `#108` and scoped child issues `#109`–`#124` (one PR per child issue, linking `Closes #<n>`).
 - **S3 — Human-readable PR size ceiling:** Every child PR **must stay `<= 400` changed lines** (`additions + deletions`), except explicit pure-deletion cleanup PRs documented with `size:exception`.
 - **S4 — Methodology compliance:** Every PR follows ODD (`AGENTS.md` §2, `odd/METHODOLOGY.md`) and [`CONTRIBUTING.md#merge-flow`](../../CONTRIBUTING.md#merge-flow): feature branch from `main`, RED -> GREEN -> REFACTOR tests against public interfaces, Conventional Commits (no `Co-Authored-By`), explicit `Risk:` line, hosted multi-OS CI on the exact PR head, GitHub Copilot review (or documented quota exception), native RDD where high-risk applies, and post-merge CI verification on `main`.
@@ -22,7 +22,7 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 
 | ID | Issue | PR Scope (`<= 400` lines) | Priority | Branch | Route | Risk Line | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| T1 | `#108` | Prune 23 closed `odd/` logs, add this plan, update `AGENTS.md` | Prep | `docs/odd-hardening-plan` | inline | `Risk: none` (pure archival removal + tracking doc; `size:exception` for deletions) | done (pending push/PR) |
+| T1 | `#108` | Prune 23 closed `odd/` logs, add this plan, update `AGENTS.md` | Prep | `docs/odd-hardening-plan` | inline | `Risk: none` (pure archival removal + tracking doc; `size:exception` for deletions) | done (PR #125) |
 | T2 | `#109` | Fix `require_value "$1" "$#"` in modules 4, 7, 8, 9 + RED/GREEN tests | P0 | `fix/bash-require-value-guards` | inline | `Risk: item 3 (shared CLI parser)` | pending |
 | T3 | `#110` | Guard trailing flag `$2` in `db_backup.sh` and `system_monitor.sh` | P0 | `fix/bash-trailing-arg-guards` | inline | `Risk: item 3 (CLI flag parser)` | pending |
 | T4 | `#111` | Remove Stage 3 code mirror, `sync-stage3.sh`, `New-Addittions/`, broken `setup.sh` | P1 | `refactor/cpu-monitor-remove-stage3-mirror` | inline | `Risk: item 5 (container build context)` | pending |
@@ -59,3 +59,7 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 - **Origin:** Adversarial read-only repository audit (overall score `2.6/5`) identified systemic contract drift, broken Bash/PowerShell/Go/Python behaviors, shell/credential security issues, CI/test blind spots, and stale tracking history.
 - **Actions:** Created GitHub Epic `#108` and scoped child issues `#109`–`#124` (`<= 400` lines/PR target); created `docs/odd-hardening-plan` from `main` (`5ee8791`); removed 23 obsolete `odd/` tracking files (`odd/AUDIT-FOLLOW-UP.md` + 22 `odd/tasks/*.md`, preserving the three locally excluded records in `.git/info/exclude` and keeping `odd/METHODOLOGY.md`); updated `AGENTS.md` pointer and authored this self-contained roadmap.
 - **Verification (passive doc/cleanup exception):** No runtime code changed; structural verification checks `git status`, `git diff --stat`, English-only prose, zero `Co-Authored-By`, valid relative paths, and live `gh issue list` confirmation for `#108`–`#124`.
+
+### L2 — 2026-12-04 · PR #125 Copilot Review Closure & Prior Audit Handoff
+- **Prior `audit-remediation.md` closure:** `T1`–`T13` merged into `main` across PRs `#99`–`#105` through `5ee8791` (`T11` Compose via `#103`/`858e6b6`; `T12` `sync-wiki.yml` via `#104`/`c433528` with remote auth/clone verified on `main`; `T13` production-readiness checklists via `#105`/`5ee8791`). Remaining deferred follow-ups (EventOps-Go hardening and global metrics registry -> `#117`/`#118`/`#120`; Dockerfile/Compose validation and `sync-wiki.yml` orphan-page handling -> `#122`/`#124`) are tracked in Epic `#108`.
+- **Copilot review triage (`PR #125`):** Updated `T1` status to `done (PR #125)`, updated the stale `module-5-capstone-shipment.md` path reference in `CHANGELOG.md` to reference the archived record, and preserved the `audit-remediation.md` handoff above.
