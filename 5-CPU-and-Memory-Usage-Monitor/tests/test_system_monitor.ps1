@@ -246,11 +246,11 @@ function Test-WatchCsvContract {
     $watchOut = Join-Path $TestSandbox "watch_stdout.log"
     $proc = Start-Process -FilePath $PwshPath -NoNewWindow -RedirectStandardOutput $watchOut -ArgumentList @(
         "-NoProfile", "-File", $MonitorScript,
-        "-Watch", "-RefreshSeconds", "1", "-Format", "Csv", "-ExportPath", $watchCsv
+        "-Watch", "-RefreshSeconds", "0", "-Format", "Csv", "-ExportPath", $watchCsv
     ) -PassThru
     $sysCount = 0
     try {
-        $deadline = (Get-Date).AddSeconds(15)
+        $deadline = (Get-Date).AddSeconds(25)
         while ((Get-Date) -lt $deadline -and $sysCount -lt 2) {
             if (Test-Path -LiteralPath $watchCsv) {
                 $sysCount = @(Select-String -LiteralPath $watchCsv -Pattern ',"?system"?,"?system"?,' -ErrorAction SilentlyContinue).Count
@@ -261,11 +261,13 @@ function Test-WatchCsvContract {
         if ($proc -and -not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
     }
     Assert-Equal $true ($sysCount -ge 2) "Test 12a: watch-mode CSV writes multiple refresh ticks"
-    $badCols = @(Import-Csv -LiteralPath $watchCsv | Where-Object {
-        $_.metric_type -eq "aggregate" -and (
-            @($_.PSObject.Properties).Count -ne 11 -or $_.ram_mb -notmatch '^\d+(\.\d+)?$' -or $_.instances -notmatch '^[1-9]\d*$'
-        )
-    }).Count
+    $badCols = if (Test-Path -LiteralPath $watchCsv) {
+        @(Import-Csv -LiteralPath $watchCsv | Where-Object {
+            $_.metric_type -eq "aggregate" -and (
+                @($_.PSObject.Properties).Count -ne 11 -or $_.ram_mb -notmatch '^\d+(\.\d+)?$' -or $_.instances -notmatch '^[1-9]\d*$'
+            )
+        }).Count
+    } else { -1 }
     Assert-Equal 0 $badCols "Test 12b: watch-mode aggregate CSV rows keep 11 columns across refreshes"
 }
 

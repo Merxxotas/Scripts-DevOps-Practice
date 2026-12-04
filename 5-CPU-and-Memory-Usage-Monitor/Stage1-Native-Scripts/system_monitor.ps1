@@ -877,7 +877,9 @@ if ($Watch) {
     $first = $true
     try {
         while ($true) {
-            Clear-Host
+            if (-not [Console]::IsOutputRedirected) {
+                try { Clear-Host } catch { Write-Verbose "Clear-Host skipped: $_" }
+            }
             Show-Display
             
             if ($ExportPath) {
