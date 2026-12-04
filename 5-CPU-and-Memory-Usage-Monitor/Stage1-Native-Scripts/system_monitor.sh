@@ -122,27 +122,34 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
+read_proc_stat_sample() {
+    local stat_file="$1"
+    local stat_line u n s i w irq sirq st
+    stat_line=$(grep '^cpu ' "$stat_file" || true)
+    [[ -n "$stat_line" ]] || return 1
+    IFS=' ' read -r _ u n s i w irq sirq st _ <<< "$stat_line"
+    w=${w:-0}; irq=${irq:-0}; sirq=${sirq:-0}; st=${st:-0}
+    echo "$((u + n + s + i + w + irq + sirq + st)) $((i + w))"
+}
+
 get_cpu_usage() {
     case "$OS" in
         Linux)
             local proc_stat_file="${PROC_STAT_FILE:-/proc/stat}"
-            if [[ -f "$proc_stat_file" ]]; then
-                local stat_line1 stat_line2
-                stat_line1=$(grep '^cpu ' "$proc_stat_file" || true)
-                if [[ -n "$stat_line1" ]]; then
-                    local u1 n1 s1 i1 w1 t1
-                    IFS=' ' read -r _ u1 n1 s1 i1 w1 _ <<< "$stat_line1"
-                    w1=${w1:-0}
-                    t1=$((u1 + n1 + s1 + i1 + w1))
+            if [[ -f "$proc_stat_file" && -r "$proc_stat_file" ]]; then
+                local sample1 sample2 t1 id1 t2 id2
+                sample1=$(read_proc_stat_sample "$proc_stat_file" || true)
+                if [[ -n "$sample1" ]]; then
+                    IFS=' ' read -r t1 id1 <<< "$sample1"
                     sleep 0.5
-                    stat_line2=$(grep '^cpu ' "$proc_stat_file" || true)
-                    if [[ -n "$stat_line2" ]]; then
-                        local u2 n2 s2 i2 w2 t2
-                        IFS=' ' read -r _ u2 n2 s2 i2 w2 _ <<< "$stat_line2"
-                        w2=${w2:-0}
-                        t2=$((u2 + n2 + s2 + i2 + w2))
+                    sample2=$(read_proc_stat_sample "$proc_stat_file" || true)
+                    if [[ -n "$sample2" ]]; then
+                        IFS=' ' read -r t2 id2 <<< "$sample2"
                         local dt=$((t2 - t1))
-                        local di=$(((i2 - i1) + (w2 - w1)))
+                        local di=$((id2 - id1))
+                        if [[ $di -lt 0 ]]; then
+                            di=0
+                        fi
                         if [[ $dt -gt 0 ]]; then
                             calc "100 * ($dt - $di) / $dt"
                             return

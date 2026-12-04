@@ -655,7 +655,7 @@ function Show-KillLog {
 }
 
 function Export-MonitorData {
-    param($Path, $Format)
+    param($Path, $Format, [switch]$Append)
     
     $cpu = Get-CpuUsage
     $mem = Get-MemoryUsage
@@ -712,7 +712,11 @@ function Export-MonitorData {
                 ram_mb = $_.total_ram_mb; instances = $_.instances; mount_point = ""; device = ""; percent_used = ""
             }
         }
-        $csvData | Export-Csv $Path -NoTypeInformation
+        if ($Append) {
+            $csvData | Export-Csv -Path $Path -NoTypeInformation -Append
+        } else {
+            $csvData | Export-Csv -Path $Path -NoTypeInformation
+        }
     }
 }
 
@@ -888,29 +892,7 @@ if ($Watch) {
                     if ($first) {
                         Export-MonitorData -Path $ExportPath -Format "Csv"
                     } else {
-                        $procs = Get-ProcessData
-                        $agg = Get-AggregatedData
-                        $cpu = Get-CpuUsage; $mem = Get-MemoryUsage
-                        $csvLines = @()
-                        $csvLines += [PSCustomObject]@{
-                            Timestamp = Get-Date -Format "o"; OS = $OS; MetricType = "system"
-                            Name = "system"; PID = ""; CpuPercent = $cpu; RamMB = ""; Instances = ""
-                        }
-                        $procs | Select-Object -First 10 | ForEach-Object {
-                            $csvLines += [PSCustomObject]@{
-                                Timestamp = Get-Date -Format "o"; OS = $OS; MetricType = "process"
-                                Name = $_.name; PID = $_.pid; CpuPercent = $_.cpu_percent
-                                RamMB = $_.ram_mb; Instances = 1
-                            }
-                        }
-                        $agg | ForEach-Object {
-                            $csvLines += [PSCustomObject]@{
-                                Timestamp = Get-Date -Format "o"; OS = $OS; MetricType = "aggregate"
-                                Name = $_.name; PID = ""; CpuPercent = ""
-                                RamMB = $_.total_ram_mb; Instances = $_.instances
-                            }
-                        }
-                        $csvLines | ConvertTo-Csv -NoTypeInformation | Select-Object -Skip 1 | Out-File $ExportPath -Append
+                        Export-MonitorData -Path $ExportPath -Format "Csv" -Append
                     }
                 }
                 Write-Host "`n${CYAN}[Logged: $(Split-Path $ExportPath -Leaf)]${NC}" -ForegroundColor Cyan
