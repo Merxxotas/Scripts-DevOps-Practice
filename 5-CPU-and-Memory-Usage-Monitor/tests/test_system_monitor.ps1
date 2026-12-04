@@ -73,7 +73,7 @@ function Assert-Contains {
 
 # Runs the monitor script in a child process and returns its exit code.
 function Invoke-Monitor {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    param([string[]]$Arguments = @())
 
     $output = & $PwshPath -NoProfile -File $MonitorScript @Arguments 2>&1
     return [PSCustomObject]@{
@@ -217,6 +217,57 @@ function Test-WhatIfPreview {
 }
 
 # ------------------------------------------------------------------------------
+# Test 10: Default Display mode renders Disk, Top Processes, and Aggregated RAM
+# ------------------------------------------------------------------------------
+function Test-DisplayMode {
+    $result = Invoke-Monitor @()
+    Assert-Equal 0 $result.ExitCode "Test 10a: default Display mode exits with code 0"
+
+    $plain = $result.Output -replace '\x1B\[[0-9;]*m', ''
+    Assert-Contains $plain "=== System Resource Monitor ===" "Test 10b: Display mode prints banner"
+
+    $hasValidDiskLine = ($plain -match '(?m)^\S+.*\S+\s+used\s*/\s*\S+\s+total\s*\(\s*\d+(\.\d+)?%\)\s*$')
+    Assert-Equal $true $hasValidDiskLine "Test 10c: Display mode renders populated disk metrics"
+
+    $hasValidProcMetric = ($plain -match '(?m)^\S+\s+\d+\s+\d+(\.\d+)?%\s+\d+(\.\d+)?\s+MB\s*$')
+    Assert-Equal $true $hasValidProcMetric "Test 10d: Display mode renders process CPU and RAM values"
+
+    $hasValidAggMetric = ($plain -match '(?m)^.+:\s+\d+(\.\d+)?MB\s+\(\d+\s+instances\)\s*$')
+    Assert-Equal $true $hasValidAggMetric "Test 10e: Display mode renders aggregated RAM totals"
+}
+
+# ------------------------------------------------------------------------------
+# Test 11: CSV aggregate rows follow SPECS.md column order and values
+# ------------------------------------------------------------------------------
+function Test-CsvAggregateContract {
+    $csvFile = Join-Path $TestSandbox "aggregate_contract.csv"
+    $result = Invoke-Monitor @("-Format", "Csv", "-ExportPath", $csvFile)
+    Assert-Equal 0 $result.ExitCode "Test 11a: -Format Csv exits with code 0"
+
+    $rows = @(Import-Csv -LiteralPath $csvFile)
+    $aggRows = @($rows | Where-Object { $_.metric_type -eq "aggregate" })
+    Assert-Equal $true ($aggRows.Count -gt 0) "Test 11b: CSV output includes aggregate rows"
+
+    $badRows = 0
+    foreach ($row in $aggRows) {
+        $colCount = @($row.PSObject.Properties).Count
+        $validRam = ($row.ram_mb -match '^\d+(\.\d+)?$')
+        $validInst = ($row.instances -match '^[1-9]\d*$')
+        if (
+            $colCount -ne 11 -or
+            [string]::IsNullOrEmpty($row.name) -or
+            $row.pid -ne "" -or
+            $row.cpu_percent -ne "" -or
+            -not $validRam -or
+            -not $validInst
+        ) {
+            $badRows++
+        }
+    }
+    Assert-Equal 0 $badRows "Test 11c: aggregate CSV rows match SPECS.md 11-column contract"
+}
+
+# ------------------------------------------------------------------------------
 # Run the suite
 # ------------------------------------------------------------------------------
 Setup-TestEnv
@@ -230,6 +281,8 @@ Test-ExportToDirectory
 Test-KillMissingProcess
 Test-CultureIndependence
 Test-WhatIfPreview
+Test-DisplayMode
+Test-CsvAggregateContract
 
 Teardown-TestEnv
 

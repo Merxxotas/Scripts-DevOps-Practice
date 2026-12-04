@@ -2,7 +2,7 @@
 #
 # Cross-Platform System Resource Monitor - Sorted by RAM with Summary
 # Supports: Linux (GNU), Alpine Linux (BusyBox), macOS (BSD)
-# Version: 1.1.0
+# Version: 1.3.0
 #
 # Usage: 
 #   ./system_monitor.sh --export ./myfile.json
@@ -125,23 +125,31 @@ command_exists() {
 get_cpu_usage() {
     case "$OS" in
         Linux)
-            if [[ -f /proc/stat ]]; then
-                local stat_line
-                stat_line=$(grep '^cpu ' /proc/stat)
-                local user
-                user=$(echo "$stat_line" | awk '{print $2}')
-                local nice
-                nice=$(echo "$stat_line" | awk '{print $3}')
-                local system
-                system=$(echo "$stat_line" | awk '{print $4}')
-                local idle
-                idle=$(echo "$stat_line" | awk '{print $5}')
-                local iowait
-                iowait=$(echo "$stat_line" | awk '{print $6}')
-                local total=$((user + nice + system + idle + iowait))
-                if [[ $total -gt 0 ]]; then
-                    calc "100 * ($total - $idle - $iowait) / $total"
-                    return
+            local proc_stat_file="${PROC_STAT_FILE:-/proc/stat}"
+            if [[ -f "$proc_stat_file" ]]; then
+                local stat_line1 stat_line2
+                stat_line1=$(grep '^cpu ' "$proc_stat_file" || true)
+                if [[ -n "$stat_line1" ]]; then
+                    local u1 n1 s1 i1 w1 t1
+                    IFS=' ' read -r _ u1 n1 s1 i1 w1 _ <<< "$stat_line1"
+                    w1=${w1:-0}
+                    t1=$((u1 + n1 + s1 + i1 + w1))
+                    sleep 0.5
+                    stat_line2=$(grep '^cpu ' "$proc_stat_file" || true)
+                    if [[ -n "$stat_line2" ]]; then
+                        local u2 n2 s2 i2 w2 t2
+                        IFS=' ' read -r _ u2 n2 s2 i2 w2 _ <<< "$stat_line2"
+                        w2=${w2:-0}
+                        t2=$((u2 + n2 + s2 + i2 + w2))
+                        local dt=$((t2 - t1))
+                        local di=$(((i2 - i1) + (w2 - w1)))
+                        if [[ $dt -gt 0 ]]; then
+                            calc "100 * ($dt - $di) / $dt"
+                            return
+                        fi
+                        echo "0.00"
+                        return
+                    fi
                 fi
             fi
             local top_output
@@ -381,27 +389,37 @@ kill_process_by_name() {
     local name="$1"
     local signal="${2:-TERM}"
     local killed=0
-    
+    local failed=0
+
     # Find PIDs matching the name
     local pids
-    pids=$(pgrep -x "$name" 2>/dev/null || pgrep "$name" 2>/dev/null)
-    
+    pids=$(pgrep -x "$name" 2>/dev/null || pgrep "$name" 2>/dev/null || true)
+
     if [[ -z "$pids" ]]; then
         log ERROR "No processes found matching: '$name'"
         return 1
     fi
-    
+
     log INFO "Found processes matching '$name':"
-    echo "$pids" | while read -r pid; do
-        ps -p "$pid" -o pid,comm,pcpu,pmem 2>/dev/null | tail -1
-    done
-    
-    # Kill each matching process
-    echo "$pids" | while read -r pid; do
-        kill_process_by_pid "$pid" "$signal"
-        ((killed++))
-    done
-    
+    local pid
+    while IFS= read -r pid; do
+        [[ -z "$pid" ]] && continue
+        ps -p "$pid" -o pid,comm,pcpu,pmem 2>/dev/null | tail -1 || true
+    done <<< "$pids"
+
+    # Iterate in the current shell so killed and failed counts persist across iterations.
+    while IFS= read -r pid; do
+        [[ -z "$pid" ]] && continue
+        if kill_process_by_pid "$pid" "$signal"; then
+            killed=$((killed + 1))
+        else
+            failed=$((failed + 1))
+        fi
+    done <<< "$pids"
+
+    if [[ $killed -eq 0 || $failed -gt 0 ]]; then
+        return 1
+    fi
     return 0
 }
 
@@ -527,12 +545,20 @@ output_json() {
     mem=$(get_memory_usage)
     local timestamp
     timestamp=$(timestamp_iso)
-    
+    local cpu_json="$cpu"
+    local mem_json="$mem"
+    if [[ -z "$cpu_json" || "$cpu_json" == "N/A" ]]; then
+        cpu_json="null"
+    fi
+    if [[ -z "$mem_json" || "$mem_json" == "N/A" ]]; then
+        mem_json="null"
+    fi
+
     echo "{"
     echo "  \"timestamp\": \"$timestamp\","
     echo "  \"os\": \"$OS\","
-    echo "  \"cpu_percent\": $cpu,"
-    echo "  \"memory_percent\": $mem,"
+    echo "  \"cpu_percent\": $cpu_json,"
+    echo "  \"memory_percent\": $mem_json,"
     echo "  \"disk_usage\": ["
     get_disk_usage_json
     echo ""
@@ -600,7 +626,7 @@ output_csv() {
     
     get_aggregated_data | while IFS='|' read -r name total_ram count; do
         [[ -z "$name" ]] && continue
-        echo "$timestamp,$OS,aggregate,$name,0,0,${count},,,,"
+        echo "$timestamp,$OS,aggregate,$name,,,${total_ram},${count},,,"
     done
 }
 

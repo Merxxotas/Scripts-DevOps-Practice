@@ -251,18 +251,20 @@ function Get-DiskUsage {
                 Write-Verbose "Could not retrieve disk usage: $_"
             }
         }
-        "Linux" {
+        { $_ -in @("Linux", "Darwin") } {
             if (Get-Command df -ErrorAction SilentlyContinue) {
-                & df -h 2>$null | Select-String '^/dev/' | ForEach-Object {
-                    $parts = $_ -split '\s+'
+                # -P enforces POSIX 6-column output so macOS does not insert extra inode columns.
+                & df -P -h 2>$null | Select-String '^/dev/' | ForEach-Object {
+                    $parts = ($_.Line.Trim()) -split '\s+', 6
                     if ($parts.Count -ge 6) {
-                        $percent = ($parts[4] -replace '%', '')
+                        $pctRaw = ($parts[4] -replace '%', '')
+                        $pctVal = if ($pctRaw -match '^\d+$') { [int]$pctRaw } else { 0 }
                         $disks += [PSCustomObject]@{
                             mount_point = $parts[5]
                             total = $parts[1]
                             used = $parts[2]
                             free = $parts[3]
-                            percent_used = [int]$percent
+                            percent_used = $pctVal
                         }
                     }
                 }
@@ -280,13 +282,16 @@ function Get-DiskColor {
 }
 
 function Show-DiskSection {
-    $disks = Get-DiskUsage
-    if ($disks) {
+    $disks = @(Get-DiskUsage)
+    if ($disks.Count -gt 0) {
         Write-Host "`n${YELLOW}Disk Usage:${NC}"
         foreach ($disk in $disks) {
-            $color = Get-DiskColor -Percent $disk.PercentUsed
-            Write-Host ("{0}{1,-10} {2,8}GB used / {3,8}GB total ({4,5}%){5}" -f 
-                $color, $disk.MountPoint, $disk.UsedGB, $disk.TotalGB, $disk.PercentUsed, $NC)
+            $pct = if ($null -ne $disk.percent_used) { [int][math]::Round([double]$disk.percent_used) } else { 0 }
+            $color = Get-DiskColor -Percent $pct
+            $usedDisplay = if ($null -ne $disk.PSObject.Properties['used_gb']) { "$($disk.used_gb)GB" } else { $disk.used }
+            $totalDisplay = if ($null -ne $disk.PSObject.Properties['total_gb']) { "$($disk.total_gb)GB" } else { $disk.total }
+            Write-Host ("{0}{1,-15} {2,8} used / {3,8} total ({4,5}%){5}" -f
+                $color, $disk.mount_point, $usedDisplay, $totalDisplay, $disk.percent_used, $NC)
         }
     }
 }
@@ -313,12 +318,12 @@ function Get-DiskIoStat {
 }
 
 function Show-DiskIoSection {
-    $ioStats = Get-DiskIoStat
-    if ($ioStats) {
+    $ioStats = @(Get-DiskIoStat)
+    if ($ioStats.Count -gt 0) {
         Write-Host "`n${YELLOW}Disk I/O Statistics:${NC}"
         foreach ($stat in $ioStats) {
-            Write-Host ("{0}{1,-10}{2} Reads/sec: {3,8}  Writes/sec: {4,8}" -f 
-                $CYAN, $stat.Device, $NC, $stat.ReadsPerSec, $stat.WritesPerSec)
+            Write-Host ("{0}{1,-10}{2} Reads/sec: {3,8}  Writes/sec: {4,8}" -f
+                $CYAN, $stat.device, $NC, $stat.reads_per_sec, $stat.writes_per_sec)
         }
     }
 }
@@ -739,28 +744,28 @@ function Show-Display {
 
     $procs = Get-ProcessData
     foreach ($p in $procs) {
-        $name = $p.Name.Substring(0, [Math]::Min(22, $p.Name.Length)).PadRight(22)
-        $procPid = $p.PID.ToString().PadRight(10)
-        $cpu = "$($p.CpuPercent)%".PadRight(12)
-        $ram = "$($p.RamMB) MB".PadRight(12)
-        
-        if ($p.RamMB -gt 500) { Write-Host "${RED}${name} ${procPid} ${cpu} ${ram}${NC}" }
+        $name = $p.name.Substring(0, [Math]::Min(22, $p.name.Length)).PadRight(22)
+        $procPid = $p.pid.ToString().PadRight(10)
+        $cpu = "$($p.cpu_percent)%".PadRight(12)
+        $ram = "$($p.ram_mb) MB".PadRight(12)
+
+        if ($p.ram_mb -gt 500) { Write-Host "${RED}${name} ${procPid} ${cpu} ${ram}${NC}" }
         else { Write-Host "${name} ${procPid} ${cpu} ${ram}" }
     }
-    
+
     Write-Host "`n${YELLOW}Total Usage by Process (Aggregated RAM):${NC}"
     Write-Host ("{0}{1}{2}" -f $CYAN, ("-" * 42), $NC)
-    
-    $agg = Get-AggregatedData
-    if ($agg) {
-        $maxRam = $agg[0].TotalRamMB
+
+    $agg = @(Get-AggregatedData)
+    if ($agg.Count -gt 0) {
+        $maxRam = $agg[0].total_ram_mb
         foreach ($item in $agg) {
             $color = $WHITE
-            if ($item.TotalRamMB -ge $maxRam * 0.9) { $color = $RED }
-            elseif ($item.TotalRamMB -gt $maxRam * 0.6) { $color = $YELLOW }
-            elseif ($item.TotalRamMB -gt $maxRam * 0.3) { $color = $GREEN }
-            elseif ($item.TotalRamMB -gt $maxRam * 0.1) { $color = $CYAN }
-            Write-Host ("{0}{1}{2}: {3}MB ({4} instances)" -f $color, $item.Name, $NC, $item.TotalRamMB, $item.Instances)
+            if ($item.total_ram_mb -ge $maxRam * 0.9) { $color = $RED }
+            elseif ($item.total_ram_mb -gt $maxRam * 0.6) { $color = $YELLOW }
+            elseif ($item.total_ram_mb -gt $maxRam * 0.3) { $color = $GREEN }
+            elseif ($item.total_ram_mb -gt $maxRam * 0.1) { $color = $CYAN }
+            Write-Host ("{0}{1}{2}: {3}MB ({4} instances)" -f $color, $item.name, $NC, $item.total_ram_mb, $item.instances)
         }
     }
 }
@@ -894,15 +899,15 @@ if ($Watch) {
                         $procs | Select-Object -First 10 | ForEach-Object {
                             $csvLines += [PSCustomObject]@{
                                 Timestamp = Get-Date -Format "o"; OS = $OS; MetricType = "process"
-                                Name = $_.Name; PID = $_.PID; CpuPercent = $_.CpuPercent
-                                RamMB = $_.RamMB; Instances = 1
+                                Name = $_.name; PID = $_.pid; CpuPercent = $_.cpu_percent
+                                RamMB = $_.ram_mb; Instances = 1
                             }
                         }
                         $agg | ForEach-Object {
                             $csvLines += [PSCustomObject]@{
                                 Timestamp = Get-Date -Format "o"; OS = $OS; MetricType = "aggregate"
-                                Name = $_.Name; PID = ""; CpuPercent = ""
-                                RamMB = $_.TotalRamMB; Instances = $_.Instances
+                                Name = $_.name; PID = ""; CpuPercent = ""
+                                RamMB = $_.total_ram_mb; Instances = $_.instances
                             }
                         }
                         $csvLines | ConvertTo-Csv -NoTypeInformation | Select-Object -Skip 1 | Out-File $ExportPath -Append
