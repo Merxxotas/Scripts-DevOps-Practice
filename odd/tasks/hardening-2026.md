@@ -1,0 +1,61 @@
+# 2026 Repository Hardening & Production Parity Roadmap
+
+Branch: `docs/odd-hardening-plan` (prep) -> one branch per child issue below
+Tracking Epic: https://github.com/Merxxotas/Scripts-DevOps-Practice/issues/108 (`#108`)
+Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at `<= 400` changed lines)
+
+---
+
+## Specs
+
+- **S1 — Clean ODD baseline:** Remove the 23 completed historical tracking files in `odd/` (`odd/AUDIT-FOLLOW-UP.md` and the 22 closed `odd/tasks/*.md` records) while keeping `odd/METHODOLOGY.md` and updating [`AGENTS.md`](../../AGENTS.md) to point here.
+- **S2 — Public GitHub Issue tracking:** Track the entire hardening roadmap publicly via Tracking Epic `#108` and scoped child issues `#109`–`#124` (one PR per child issue, linking `Closes #<n>`).
+- **S3 — Human-readable PR size ceiling:** Every child PR **must stay `<= 400` changed lines** (`additions + deletions`), except explicit pure-deletion cleanup PRs documented with `size:exception`.
+- **S4 — Methodology compliance:** Every PR follows ODD (`AGENTS.md` §2, `odd/METHODOLOGY.md`) and [`CONTRIBUTING.md#merge-flow`](../../CONTRIBUTING.md#merge-flow): feature branch from `main`, RED -> GREEN -> REFACTOR tests against public interfaces, Conventional Commits (no `Co-Authored-By`), explicit `Risk:` line, hosted multi-OS CI on the exact PR head, GitHub Copilot review (or documented quota exception), native RDD where high-risk applies, and post-merge CI verification on `main`.
+- **S5 — Stateless VPS continuity:** All issue specs, ordering constraints, file targets, and verification criteria live in this file and GitHub Issues `#108`–`#124` so a fresh session on a remote VPS needs no local Engram history.
+
+---
+
+## Tasks
+
+> Execute in the order below (notably `#111` before `#113` so Stage 3 mirror deletion avoids editing duplicated Python files twice).
+
+| ID | Issue | PR Scope (`<= 400` lines) | Priority | Branch | Route | Risk Line | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| T1 | `#108` | Prune 23 closed `odd/` logs, add this plan, update `AGENTS.md` | Prep | `docs/odd-hardening-plan` | inline | `Risk: none` (pure archival removal + tracking doc; `size:exception` for deletions) | done (pending push/PR) |
+| T2 | `#109` | Fix `require_value "$1" "$#"` in modules 4, 7, 8, 9 + RED/GREEN tests | P0 | `fix/bash-require-value-guards` | inline | `Risk: item 3 (shared CLI parser)` | pending |
+| T3 | `#110` | Guard trailing flag `$2` in `db_backup.sh` and `system_monitor.sh` | P0 | `fix/bash-trailing-arg-guards` | inline | `Risk: item 3 (CLI flag parser)` | pending |
+| T4 | `#111` | Remove Stage 3 code mirror, `sync-stage3.sh`, `New-Addittions/`, broken `setup.sh` | P1 | `refactor/cpu-monitor-remove-stage3-mirror` | inline | `Risk: item 5 (container build context)` | pending |
+| T5 | `#112` | Fix `Show-DiskSection` + `Darwin` in `system_monitor.ps1`; `/proc/stat`, `((killed++))`, CSV `aggregate` in `.sh` | P0 | `fix/cpu-monitor-native-parity` | inline | `Risk: item 3 (Stage 1 output contract)` | pending |
+| T6 | `#113` | Fix Python Module 5 `--force`, CSV `aggregate`, logging, 6 `mypy` errors, `pyproject.toml`, `>=80%` cov | P0 | `fix/cpu-monitor-python-hardening` | inline | `Risk: item 3 (Python CLI & CSV contract)` | pending |
+| T7 | `#114` | Fix `cleanup_logs.ps1` StrictMode `$Verbose`, `ConvertTo-Json`, and Bash JSON/CSV escaping | P0 | `fix/log-cleanup-json-and-strictmode` | inline | `Risk: item 3 (JSON/CSV & -Verbose)` | pending |
+| T8 | `#115` | Fix `health_check.sh` `000`/SSL port, `git_deploy.sh` stdout leaks, `k8s_monitor` fail-closed `kubectl` | P0 | `fix/monitors-json-and-k8s-failclosed` | inline | `Risk: item 3 (JSON & exit-code contract)` | pending |
+| T9 | `#116` | Add JSON/CSV escaping in modules 1, 3, 4, 7-PS, 8 + fail-closed `get_file_size` in `log_rotate.sh` | P0 | `fix/monitors-structured-output-escaping` | inline | `Risk: item 3 (JSON/CSV format)` | pending |
+| T10 | `#117` | Fix `EventOps-Go` `logger` race/nil-panic, `watcher.Stop` panic/Rename, Linux case matching | P0 | `fix/eventops-go-logger-watcher-races` | inline | `Risk: item 4 (concurrency & watcher)` | pending |
+| T11 | `#118` | Bound `EventOps-Go` `ExecuteAsync`, fix 64 KB scanner, graceful drain, `main` cov `>=70%` | P0 | `fix/eventops-go-bounded-executor` | inline | `Risk: item 4 (executor & shutdown)` | pending |
+| T12 | `#119` | Remove `bash -c`/`shell=True` in CPU Monitor + PID guardrails + `git_deploy.sh` subtree check | P0 | `fix/security-cpu-monitor-and-guardrails` | inline | `Risk: item 2 (exec & guardrails)` | pending |
+| T13 | `#120` | Add EventOps Python rule safety parity, Go `EvalSymlinks`, strict `Content-Length`, root `eventops.py` | P0 | `fix/security-eventops-parity-and-framing` | inline | `Risk: item 2 (validation & framing)` | pending |
+| T14 | `#121` | Pass HTTP headers via `curl -K -` stdin (Mod 1); support `.my.cnf`/`.pgpass` (Mod 3) | P0 | `fix/security-credential-handling` | inline | `Risk: item 2 (credential transport)` | pending |
+| T15 | `#122` | Close CI gaps (`shellcheck` tests, `mypy`, `gofmt`, Docker build), Dependabot, `concurrency:`, security scans | P1 | `ci/close-workflow-and-security-gaps` | inline | `Risk: item 5 (CI/CD & deps)` | pending |
+| T16 | `#123` | Isolate `test_service_monitor.ps1`, expand `test_kill_high_cpu.ps1`, real `fsnotify` test, contract tests | P1 | `test/host-isolation-and-contracts` | inline | `Risk: item 6 (test coverage & contracts)` | pending |
+| T17 | `#124` | Fix broken `LAB3_GO_VS_PYTHON.md`, expand Lab 1s (Mods 6/9/10), align `AGENTS.md` & `MODULES.md` | P2 | `docs/fix-labs-and-metadata-drift` | inline | `Risk: none` | pending |
+
+---
+
+## Resume Protocol (Fresh Session / VPS Without Engram)
+
+1. Read [`AGENTS.md`](../../AGENTS.md), [`CONTRIBUTING.md`](../../CONTRIBUTING.md#merge-flow), and this file (`odd/tasks/hardening-2026.md`).
+2. Pull latest `main` (`git checkout main && git pull --ff-only`) and inspect Epic `#108` (`gh issue view 108`) to pick the next unchecked child issue in order.
+3. Read the exact child issue (`gh issue view <num>`) and inspect the cited source/test files before editing.
+4. Create the issue branch from `main`, observe **RED** test failure first, implement the scoped fix, run module linters/tests locally, and verify `git diff --stat main` stays `<= 400` changed lines (`additions + deletions`).
+5. Update the task row in `odd/tasks/hardening-2026.md` and append a brief evidence line under `## Log` in the same PR (or close it out at the end of the campaign by removing `odd/tasks/hardening-2026.md` once `#108` is completed).
+6. Only push, open a PR (`Closes #<num>`), verify Copilot review + CI, and merge when authorized by the user (`AGENTS.md` §10).
+
+---
+
+## Log
+
+### L1 — 2026-12-03 · Roadmap Initialization
+- **Origin:** Adversarial read-only repository audit (overall score `2.6/5`) identified systemic contract drift, broken Bash/PowerShell/Go/Python behaviors, shell/credential security issues, CI/test blind spots, and stale tracking history.
+- **Actions:** Created GitHub Epic `#108` and scoped child issues `#109`–`#124` (`<= 400` lines/PR target); created `docs/odd-hardening-plan` from `main` (`5ee8791`); removed 23 obsolete `odd/` tracking files (`odd/AUDIT-FOLLOW-UP.md` + 22 `odd/tasks/*.md`, preserving the three locally excluded records in `.git/info/exclude` and keeping `odd/METHODOLOGY.md`); updated `AGENTS.md` pointer and authored this self-contained roadmap.
+- **Verification (passive doc/cleanup exception):** No runtime code changed; structural verification checks `git status`, `git diff --stat`, English-only prose, zero `Co-Authored-By`, valid relative paths, and live `gh issue list` confirmation for `#108`–`#124`.
