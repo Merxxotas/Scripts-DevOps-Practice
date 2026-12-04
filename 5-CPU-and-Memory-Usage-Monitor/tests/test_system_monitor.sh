@@ -36,6 +36,7 @@ capture() {
     LAST_EXIT_CODE=$exit_code
 }
 
+# shellcheck disable=SC2317,SC2329
 cleanup() {
     rm -rf "$TEST_SANDBOX"
 }
@@ -368,6 +369,71 @@ test_valid_watch_and_kill_signal_regression() {
         "$MONITOR_SCRIPT" --kill-signal TERM --kill 999999999
 }
 
+# Test 14: CSV aggregate rows populate ram_mb and instances per SPECS.md
+test_csv_aggregate_columns() {
+    local csv_file="$TEST_SANDBOX/aggregate_contract.csv" csv_ec=0
+    "$MONITOR_SCRIPT" --csv --export "$csv_file" >/dev/null 2>&1 || csv_ec=$?
+    assert_equals "0" "$csv_ec" "Test 14a: --csv --export exits 0"
+    local check_result
+    check_result=$(python3 -c 'import csv, re, sys
+rows = list(csv.reader(open(sys.argv[1], newline="")))
+hdr = ["timestamp","os","metric_type","name","pid","cpu_percent","ram_mb","instances","mount_point","device","percent_used"]
+agg = [r for r in rows[1:] if len(r) > 2 and r[2] == "aggregate"]
+bad = [r for r in agg if len(r) != 11 or not r[3] or r[4] or r[5] or not re.match(r"^\d+\.\d{2}$", r[6]) or not re.match(r"^[1-9]\d*$", r[7]) or any(r[8:])]
+print("OK" if rows[0] == hdr and agg and not bad else f"BAD:{len(agg)}:{bad[:1]}")' "$csv_file" 2>/dev/null || echo "PARSE_ERROR")
+    assert_equals "OK" "$check_result" "Test 14b: aggregate CSV rows match SPECS.md 11-column contract"
+}
+
+# Test 15: --kill by name kills multiple matching processes without ((killed++)) fail
+test_kill_process_by_name_multiple() {
+    local worker_name="smw_$$"
+    local worker_bin="$TEST_SANDBOX/$worker_name"
+    cp "$(command -v sleep)" "$worker_bin"
+    "$worker_bin" 30 & local p1=$!
+    "$worker_bin" 30 & local p2=$!
+    sleep 0.2
+    local exit_code=0 alive=0
+    KILL_LOG_DIR="$TEST_SANDBOX" "$MONITOR_SCRIPT" --kill "$worker_name" >/dev/null 2>&1 || exit_code=$?
+    assert_equals "0" "$exit_code" "Test 15a: --kill by name with 2 processes exits 0"
+    if kill -0 "$p1" 2>/dev/null; then alive=$((alive + 1)); fi
+    if kill -0 "$p2" 2>/dev/null; then alive=$((alive + 1)); fi
+    kill -9 "$p1" "$p2" 2>/dev/null || true
+    wait "$p1" "$p2" 2>/dev/null || true
+    assert_equals "0" "$alive" "Test 15b: --kill by name terminates all matching processes"
+}
+
+# Test 16: Linux CPU delta measurement and JSON null fallback when CPU unavailable
+test_cpu_delta_and_json_null_fallback() {
+    if [[ "$(uname -s)" == "Linux" ]]; then
+        local stat_file="$TEST_SANDBOX/proc_stat" stat_next="$TEST_SANDBOX/proc_stat.next"
+        local sleep_bin_dir="$TEST_SANDBOX/mock_sleep_bin" delta_json="$TEST_SANDBOX/delta.json"
+        mkdir -p "$sleep_bin_dir"
+        printf 'cpu  1000 0 0 9000 0 0 0 0 0 0\n' > "$stat_file"
+        printf 'cpu  1020 0 0 9020 0 30 20 10 0 0\n' > "$stat_next"
+        cat > "$sleep_bin_dir/sleep" <<'EOF'
+#!/usr/bin/env bash
+if [[ -f "${STAT_NEXT:-}" && -n "${PROC_STAT_FILE:-}" ]]; then mv -f "$STAT_NEXT" "$PROC_STAT_FILE"; fi
+EOF
+        chmod +x "$sleep_bin_dir/sleep"
+        PATH="$sleep_bin_dir:$PATH" PROC_STAT_FILE="$stat_file" STAT_NEXT="$stat_next" \
+            "$MONITOR_SCRIPT" --json --export "$delta_json" >/dev/null 2>&1
+        local delta_ok
+        delta_ok=$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])).get("cpu_percent"); print("OK" if isinstance(v, (int, float)) and abs(v - 80.0) < 0.05 else f"GOT:{v}")' "$delta_json" 2>/dev/null || echo "PARSE_ERROR")
+        assert_equals "OK" "$delta_ok" "Test 16a: Linux get_cpu_usage computes synchronized delta with irq/softirq/steal"
+    fi
+    local notop_bin="$TEST_SANDBOX/notop_bin" null_json="$TEST_SANDBOX/null_cpu.json" null_ec=0 cmd cmd_path
+    mkdir -p "$notop_bin"
+    for cmd in awk basename bash cat cut date df dirname free grep head mkdir ps rm sed sleep sort tail touch tr uname vm_stat; do
+        cmd_path=$(command -v "$cmd" 2>/dev/null || true)
+        if [[ -n "$cmd_path" ]]; then ln -sf "$cmd_path" "$notop_bin/$cmd"; fi
+    done
+    PATH="$notop_bin" PROC_STAT_FILE="$TEST_SANDBOX/missing_proc_stat" "$MONITOR_SCRIPT" --json --export "$null_json" >/dev/null 2>&1 || null_ec=$?
+    assert_equals "0" "$null_ec" "Test 16b: --json succeeds when CPU usage cannot be detected"
+    local null_ok
+    null_ok=$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])).get("cpu_percent"); print("OK" if v is None else f"GOT:{v}")' "$null_json" 2>/dev/null || echo "PARSE_ERROR")
+    assert_equals "OK" "$null_ok" "Test 16c: JSON emits null rather than unquoted N/A when CPU detection fails"
+}
+
 # ------------------------------------------------------------------------------
 # Run the suite
 # ------------------------------------------------------------------------------
@@ -385,6 +451,9 @@ test_missing_trailing_option_values
 test_empty_option_values
 test_watch_trailing_defaults_to_2s
 test_valid_watch_and_kill_signal_regression
+test_csv_aggregate_columns
+test_kill_process_by_name_multiple
+test_cpu_delta_and_json_null_fallback
 
 echo ""
 echo "=============================================="

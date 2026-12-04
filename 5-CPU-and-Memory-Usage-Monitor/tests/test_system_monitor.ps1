@@ -73,7 +73,7 @@ function Assert-Contains {
 
 # Runs the monitor script in a child process and returns its exit code.
 function Invoke-Monitor {
-    param([Parameter(Mandatory = $true)][string[]]$Arguments)
+    param([string[]]$Arguments = @())
 
     $output = & $PwshPath -NoProfile -File $MonitorScript @Arguments 2>&1
     return [PSCustomObject]@{
@@ -216,6 +216,61 @@ function Test-WhatIfPreview {
     Assert-Contains $result.Output "What if:" "Test 9b: -WhatIf previews the action instead of running it"
 }
 
+# Test 10-12: Default Display mode, aggregate CSV schema, and watch CSV schema
+function Test-DisplayMode {
+    $result = Invoke-Monitor @()
+    Assert-Equal 0 $result.ExitCode "Test 10a: default Display mode exits with code 0"
+    $plain = $result.Output -replace '\x1B\[[0-9;]*m', ''
+    Assert-Contains $plain "=== System Resource Monitor ===" "Test 10b: Display mode prints banner"
+    Assert-Equal $true ($plain -match '(?m)^\S+.*\S+\s+used\s*/\s*\S+\s+total\s*\(\s*\d+(\.\d+)?%\)\s*$') "Test 10c: Display mode renders populated disk metrics"
+    Assert-Equal $true ($plain -match '(?m)^\S+\s+\d+\s+\d+(\.\d+)?%\s+\d+(\.\d+)?\s+MB\s*$') "Test 10d: Display mode renders process CPU and RAM values"
+    Assert-Equal $true ($plain -match '(?m)^.+:\s+\d+(\.\d+)?MB\s+\(\d+\s+instances\)\s*$') "Test 10e: Display mode renders aggregated RAM totals"
+}
+
+function Test-CsvAggregateContract {
+    $csvFile = Join-Path $TestSandbox "aggregate_contract.csv"
+    $result = Invoke-Monitor @("-Format", "Csv", "-ExportPath", $csvFile)
+    Assert-Equal 0 $result.ExitCode "Test 11a: -Format Csv exits with code 0"
+    $aggRows = @(Import-Csv -LiteralPath $csvFile | Where-Object { $_.metric_type -eq "aggregate" })
+    Assert-Equal $true ($aggRows.Count -gt 0) "Test 11b: CSV output includes aggregate rows"
+    $badRows = @($aggRows | Where-Object {
+        @($_.PSObject.Properties).Count -ne 11 -or [string]::IsNullOrEmpty($_.name) -or
+        $_.pid -ne "" -or $_.cpu_percent -ne "" -or
+        $_.ram_mb -notmatch '^\d+(\.\d+)?$' -or $_.instances -notmatch '^[1-9]\d*$'
+    }).Count
+    Assert-Equal 0 $badRows "Test 11c: aggregate CSV rows match SPECS.md 11-column contract"
+}
+
+function Test-WatchCsvContract {
+    $watchCsv = Join-Path $TestSandbox "watch_contract.csv"
+    $watchOut = Join-Path $TestSandbox "watch_stdout.log"
+    $proc = Start-Process -FilePath $PwshPath -NoNewWindow -RedirectStandardOutput $watchOut -ArgumentList @(
+        "-NoProfile", "-File", $MonitorScript,
+        "-Watch", "-RefreshSeconds", "0", "-Format", "Csv", "-ExportPath", $watchCsv
+    ) -PassThru
+    $sysCount = 0
+    try {
+        $deadline = (Get-Date).AddSeconds(25)
+        while ((Get-Date) -lt $deadline -and $sysCount -lt 2) {
+            if (Test-Path -LiteralPath $watchCsv) {
+                $sysCount = @(Select-String -LiteralPath $watchCsv -Pattern ',"?system"?,"?system"?,' -ErrorAction SilentlyContinue).Count
+            }
+            Start-Sleep -Milliseconds 250
+        }
+    } finally {
+        if ($proc -and -not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
+    }
+    Assert-Equal $true ($sysCount -ge 2) "Test 12a: watch-mode CSV writes multiple refresh ticks"
+    $badCols = if (Test-Path -LiteralPath $watchCsv) {
+        @(Import-Csv -LiteralPath $watchCsv | Where-Object {
+            $_.metric_type -eq "aggregate" -and (
+                @($_.PSObject.Properties).Count -ne 11 -or $_.ram_mb -notmatch '^\d+(\.\d+)?$' -or $_.instances -notmatch '^[1-9]\d*$'
+            )
+        }).Count
+    } else { -1 }
+    Assert-Equal 0 $badCols "Test 12b: watch-mode aggregate CSV rows keep 11 columns across refreshes"
+}
+
 # ------------------------------------------------------------------------------
 # Run the suite
 # ------------------------------------------------------------------------------
@@ -230,6 +285,9 @@ Test-ExportToDirectory
 Test-KillMissingProcess
 Test-CultureIndependence
 Test-WhatIfPreview
+Test-DisplayMode
+Test-CsvAggregateContract
+Test-WatchCsvContract
 
 Teardown-TestEnv
 
