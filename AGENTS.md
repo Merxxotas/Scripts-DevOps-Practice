@@ -94,7 +94,8 @@ and docs ship with it; **no** `Co-Authored-By` or AI attribution.
 
 **Merge flow:** Follow the [merge checklist](CONTRIBUTING.md#merge-flow) for GitHub Copilot review
 (including the explicit quota exception), green CI, and the required GitHub approval. For the
-next audit remediation, see the [audit follow-up plan](odd/AUDIT-FOLLOW-UP.md).
+active hardening roadmap, see [`odd/tasks/hardening-2026.md`](odd/tasks/hardening-2026.md)
+(tracked publicly in GitHub Epic `#108`).
 
 ---
 
