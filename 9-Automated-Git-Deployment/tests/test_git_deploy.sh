@@ -152,6 +152,16 @@ run_deploy() {
     LAST_EXIT_CODE="$exit_code"
 }
 
+run_deploy_raw() {
+    local stdout_file="$TEST_SANDBOX/stdout.txt"
+    local stderr_file="$TEST_SANDBOX/stderr.txt"
+    local exit_code=0
+    "$DEPLOY_SCRIPT" "$@" >"$stdout_file" 2>"$stderr_file" || exit_code=$?
+    LAST_STDOUT="$(cat "$stdout_file" 2>/dev/null || true)"
+    LAST_STDERR="$(cat "$stderr_file" 2>/dev/null || true)"
+    LAST_EXIT_CODE="$exit_code"
+}
+
 assert_equals() {
     local expected="$1" actual="$2" label="$3"
     if [[ "$expected" == "$actual" ]]; then
@@ -633,6 +643,38 @@ assert_equals "$fixture_before" "$(perl -e '@s=stat($ARGV[0]); print "$s[2] $s[9
 assert_equals '' "$(cat "$lab_root/forbidden" 2>/dev/null || true)" "Test 36f: hostile Git hook and shell startup not invoked"
 assert_equals 6 "$(wc -l < "$lab_root/calls" 2>/dev/null | tr -d ' ' || true)" "Test 36h: five exact guarded dry-run invocations"
 assert_equals '' "$(ls -A "$lab_root/tmp")" "Test 36g: owned workspace removed"
+
+# Test 37: trailing value-taking options fail cleanly with exit 1 (no unbound variable)
+for flag in -a --app-dir -r --repo-url -b --branch --backup-dir --service --audit-log; do
+    setup
+    run_deploy_raw "$flag"
+    assert_equals 1 "$LAST_EXIT_CODE" "Test 37 ($flag): trailing missing value exits 1"
+    assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+        "Test 37 ($flag): stderr reports missing value"
+    assert_equals "" "$LAST_STDOUT" "Test 37 ($flag): stdout is empty"
+done
+
+# Test 38: empty-string option values fail cleanly via require_value
+for flag in -a -r -b --backup-dir --service --audit-log; do
+    setup
+    echo "same" > "$TEST_SANDBOX/git_rev_local"
+    echo "same" > "$TEST_SANDBOX/git_rev_remote"
+    run_deploy_raw -a "$TEST_SANDBOX/appdir" --skip-backup "$flag" ""
+    assert_equals 1 "$LAST_EXIT_CODE" "Test 38 ($flag): empty value exits 1"
+    assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+        "Test 38 ($flag): stderr reports empty value"
+    assert_equals "" "$LAST_STDOUT" "Test 38 ($flag): stdout is empty"
+done
+
+# Test 39: valid values for all guarded flags succeed
+setup
+echo "same" > "$TEST_SANDBOX/git_rev_local"
+echo "same" > "$TEST_SANDBOX/git_rev_remote"
+echo "https://github.com/acme/widgets.git" > "$TEST_SANDBOX/git_origin_url"
+run_deploy_raw -a "$TEST_SANDBOX/appdir" -r "https://github.com/acme/widgets.git" \
+    -b main --backup-dir "$TEST_SANDBOX/backups" --service myapp \
+    --audit-log "$TEST_SANDBOX/audit39.log" --dry-run
+assert_equals 0 "$LAST_EXIT_CODE" "Test 39: valid guarded option values succeed"
 
 # Summary
 echo ""

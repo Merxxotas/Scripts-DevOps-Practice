@@ -300,6 +300,33 @@ assert_equals 'Lab requires both private service helpers.' "$LAST_STDERR" \
 assert_equals "$lab_tmp/keep" "$(printf '%s\n' "$lab_tmp"/*)" 'Test 19d: failed setup cleans up'
 assert_equals 'untouched' "$(< "$lab_tmp/keep/service.log")" 'Test 19e: existing log unchanged'
 
+# Test 20: trailing value-taking options fail cleanly with exit 1 (no unbound variable)
+for flag in -s --service -r --max-retries --retry-delay --audit-log; do
+    setup
+    run_monitor "$flag"
+    assert_equals 1 "$LAST_EXIT_CODE" "Test 20 ($flag): trailing missing value exits 1"
+    assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+        "Test 20 ($flag): stderr reports missing value"
+    assert_equals "" "$LAST_STDOUT" "Test 20 ($flag): stdout is empty"
+done
+
+# Test 21: empty-string option values fail cleanly via require_value
+for flag in -s -r --retry-delay --audit-log; do
+    setup
+    touch "$TEST_SANDBOX/nginx.installed" "$TEST_SANDBOX/nginx.active"
+    run_monitor "$flag" ""
+    assert_equals 1 "$LAST_EXIT_CODE" "Test 21 ($flag): empty value exits 1"
+    assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+        "Test 21 ($flag): stderr reports empty value"
+    assert_equals "" "$LAST_STDOUT" "Test 21 ($flag): stdout is empty"
+done
+
+# Test 22: zero numeric value and normal value flags continue to work
+setup
+touch "$TEST_SANDBOX/nginx.installed" "$TEST_SANDBOX/nginx.active"
+run_monitor -s nginx --retry-delay 0 --audit-log "$TEST_SANDBOX/audit22.log" --dry-run
+assert_equals 0 "$LAST_EXIT_CODE" "Test 22: valid values including 0 succeed"
+
 # Summary
 echo ""
 echo "========================================"

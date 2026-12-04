@@ -37,6 +37,7 @@ FAILED_COUNT=0
 # Helpers
 # ------------------------------------------------------------------------------
 
+# Validate that an option flag has a following non-empty argument; invoke as `require_value "$@"`.
 require_value() {
     if [[ $# -lt 2 || -z "${2:-}" ]]; then
         printf "%bError: Option '%s' requires a value.%b\n" "$COLOR_RED" "$1" "$COLOR_RESET" >&2
@@ -195,17 +196,17 @@ parse_arguments() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -f|--log-file)
-                require_value "$1" "$#"
+                require_value "$@"
                 LOG_FILE="$2"
                 shift 2
                 ;;
             -m|--max-size-mb)
-                require_value "$1" "$#"
+                require_value "$@"
                 MAX_SIZE_MB="$2"
                 shift 2
                 ;;
             -c|--backup-count)
-                require_value "$1" "$#"
+                require_value "$@"
                 BACKUP_COUNT="$2"
                 shift 2
                 ;;
@@ -226,7 +227,7 @@ parse_arguments() {
                 shift
                 ;;
             --audit-log)
-                require_value "$1" "$#"
+                require_value "$@"
                 AUDIT_LOG="$2"
                 shift 2
                 ;;

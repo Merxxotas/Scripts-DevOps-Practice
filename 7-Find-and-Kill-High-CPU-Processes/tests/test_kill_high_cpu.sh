@@ -415,6 +415,33 @@ assert_equals 'existing data' "$(< "$lab_tmp/keep/audit.log")" \
 assert_equals 'not called' "$(if [[ ! -e "$TEST_SANDBOX/killed_pids" ]]; then echo 'not called'; fi)" \
     "Test 28f: suite signal helper was never called"
 
+# Test 29: trailing value-taking options fail cleanly with exit 1 (no unbound variable)
+for flag in -t --threshold --audit-log; do
+    setup
+    run_killer "$flag"
+    assert_equals 1 "$LAST_EXIT_CODE" "Test 29 ($flag): trailing missing value exits 1"
+    assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+        "Test 29 ($flag): stderr reports missing value"
+    assert_equals "" "$LAST_STDOUT" "Test 29 ($flag): stdout is empty"
+done
+
+# Test 30: empty-string option values fail cleanly via require_value
+for flag in -t --audit-log; do
+    setup
+    printf "1 0 1.0 init\n" > "$TEST_SANDBOX/ps_output"
+    run_killer "$flag" ""
+    assert_equals 1 "$LAST_EXIT_CODE" "Test 30 ($flag): empty value exits 1"
+    assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+        "Test 30 ($flag): stderr reports empty value"
+    assert_equals "" "$LAST_STDOUT" "Test 30 ($flag): stdout is empty"
+done
+
+# Test 31: numeric zero threshold remains accepted
+setup
+printf "1 0 1.0 init\n" > "$TEST_SANDBOX/ps_output"
+run_killer -t 0 --audit-log "$TEST_SANDBOX/audit31.log" --dry-run
+assert_equals 0 "$LAST_EXIT_CODE" "Test 31: valid threshold 0 and audit-log succeed"
+
 # Summary
 echo ""
 echo "========================================"

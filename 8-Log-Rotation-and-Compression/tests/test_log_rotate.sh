@@ -22,6 +22,7 @@ PASSED_TESTS=0
 FAILED_TESTS=0
 
 LAST_STDOUT=""
+LAST_STDERR=""
 LAST_EXIT_CODE=0
 
 setup() {
@@ -42,6 +43,7 @@ run_rotate() {
     "$ROTATE_SCRIPT" "$@" >"$stdout_file" 2>"$stderr_file" || exit_code=$?
 
     LAST_STDOUT="$(cat "$stdout_file" 2>/dev/null || true)"
+    LAST_STDERR="$(cat "$stderr_file" 2>/dev/null || true)"
     LAST_EXIT_CODE="$exit_code"
 }
 
@@ -480,6 +482,41 @@ test_guard_double_slash_blocked() {
     assert_equals "1" "$LAST_EXIT_CODE" "Test 31: double-slash path refused"
 }
 
+# Test 32: trailing value-taking options fail cleanly with exit 1 (no unbound variable)
+test_missing_trailing_option_value() {
+    local flag
+    for flag in -f --log-file -m --max-size-mb -c --backup-count --audit-log; do
+        setup
+        run_rotate "$flag"
+        assert_equals "1" "$LAST_EXIT_CODE" "Test 32 ($flag): trailing missing value exits 1"
+        assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+            "Test 32 ($flag): stderr reports missing value"
+        assert_equals "" "$LAST_STDOUT" "Test 32 ($flag): stdout is empty"
+    done
+}
+
+# Test 33: empty-string option values fail cleanly via require_value
+test_empty_option_value() {
+    local flag
+    for flag in -f -m -c --audit-log; do
+        setup
+        printf 'line\n' > "$TEST_SANDBOX/f.log"
+        run_rotate "$flag" ""
+        assert_equals "1" "$LAST_EXIT_CODE" "Test 33 ($flag): empty value exits 1"
+        assert_contains "$LAST_STDERR" "Error: Option '$flag' requires a value." \
+            "Test 33 ($flag): stderr reports empty value"
+        assert_equals "" "$LAST_STDOUT" "Test 33 ($flag): stdout is empty"
+    done
+}
+
+# Test 34: valid zero max-size-mb and option values remain accepted
+test_valid_zero_option_value() {
+    setup
+    printf 'line\n' > "$TEST_SANDBOX/f.log"
+    run_rotate -f "$TEST_SANDBOX/f.log" -m 0 -c 1 --audit-log "$TEST_SANDBOX/audit34.log" --dry-run
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 34: valid options including -m 0 succeed"
+}
+
 run_all() {
     test_help_menu
     test_missing_file
@@ -512,6 +549,9 @@ run_all() {
     test_guard_symlink_home_blocked
     test_verify_gzip_payload_mismatch_aborts
     test_guard_double_slash_blocked
+    test_missing_trailing_option_value
+    test_empty_option_value
+    test_valid_zero_option_value
 }
 
 run_all
