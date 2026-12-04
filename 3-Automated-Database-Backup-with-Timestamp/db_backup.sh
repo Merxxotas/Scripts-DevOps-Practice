@@ -156,20 +156,34 @@ Exit Codes:
 EOF
 }
 
+# Validate that an option flag has a following non-empty argument; invoke as `require_value "$@"`.
+require_value() {
+    if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        print_error "Option '$1' requires a value."
+        exit 1
+    fi
+}
+
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -t|--db-type)
+                require_value "$@"
                 DB_TYPE="$2"; shift 2 ;;
             -n|--db-name)
+                require_value "$@"
                 DB_NAME="$2"; shift 2 ;;
             -u|--db-user)
+                require_value "$@"
                 DB_USER="$2"; shift 2 ;;
             --db-password)
+                require_value "$@"
                 DB_PASSWORD="$2"; shift 2 ;;
             -d|--backup-dir)
+                require_value "$@"
                 BACKUP_DIR="$2"; shift 2 ;;
             -r|--retention-days)
+                require_value "$@"
                 RETENTION_DAYS="$2"; shift 2 ;;
             -c|--compress)
                 COMPRESS=true; shift ;;
@@ -178,6 +192,7 @@ parse_args() {
             --dry-run)
                 DRY_RUN=true; shift ;;
             -l|--log-file)
+                require_value "$@"
                 LOG_FILE="$2"; shift 2 ;;
             -v|--verbose)
                 VERBOSE=true; shift ;;

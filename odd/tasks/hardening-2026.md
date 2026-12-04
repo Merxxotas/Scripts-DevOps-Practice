@@ -24,7 +24,7 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | T1 | `#108` | Prune 23 closed `odd/` logs, add this plan, update `AGENTS.md` | Prep | `docs/odd-hardening-plan` | inline | `Risk: none` (pure archival removal + tracking doc; `size:exception` for deletions) | done (PR #125) |
 | T2 | `#109` | Fix `require_value "$1" "$#"` in modules 4, 7, 8, 9 + RED/GREEN tests | P0 | `fix/bash-require-value-guards` | inline | `Risk: item 3 (shared CLI parser)` | done |
-| T3 | `#110` | Guard trailing flag `$2` in `db_backup.sh` and `system_monitor.sh` | P0 | `fix/bash-trailing-arg-guards` | inline | `Risk: item 3 (CLI flag parser)` | pending |
+| T3 | `#110` | Guard trailing flag `$2` in `db_backup.sh` and `system_monitor.sh` | P0 | `fix/bash-trailing-arg-guards` | inline | `Risk: item 3 (CLI flag parser)` | done |
 | T4 | `#111` | Remove Stage 3 code mirror, `sync-stage3.sh`, `New-Addittions/`, broken `setup.sh` | P1 | `refactor/cpu-monitor-remove-stage3-mirror` | inline | `Risk: item 5 (container build context)` | pending |
 | T5 | `#112` | Fix `Show-DiskSection` + `Darwin` in `system_monitor.ps1`; `/proc/stat`, `((killed++))`, CSV `aggregate` in `.sh` | P0 | `fix/cpu-monitor-native-parity` | inline | `Risk: item 3 (Stage 1 output contract)` | pending |
 | T6 | `#113` | Fix Python Module 5 `--force`, CSV `aggregate`, logging, 6 `mypy` errors, `pyproject.toml`, `>=80%` cov | P0 | `fix/cpu-monitor-python-hardening` | inline | `Risk: item 3 (Python CLI & CSV contract)` | pending |
@@ -68,3 +68,8 @@ Delivery Strategy: `stacked-to-main` (one focused PR per child issue, capped at 
 - **Changes:** Replaced `require_value "$1" "$#"` with `require_value "$@"` across all 16 option-parsing call sites in `service_monitor.sh` (4), `kill_high_cpu.sh` (2), `log_rotate.sh` (4), and `git_deploy.sh` (6), and added regression tests for trailing missing values, empty-string values, and valid zero/option inputs across all four `tests/test_*.sh` suites.
 - **Verification:** Observed RED (`12`, `7`, `11`, `21` failures across modules 4/7/8/9), then GREEN (`74/0`, `84/0`, `94/0`, `124/0` pass/fail), `shellcheck -x` clean on all 8 scripts/tests, and differential checks against `main` confirmed unchanged exit codes/outputs for existing options.
 - **Risk:** `Risk: item 3 (shared CLI argument parsing across modules 4, 7, 8, and 9)`
+
+### L4 — 2026-12-04 · Issue #110 (T3) — Bash Trailing Argument Guards
+- **Changes:** Added `require_value "$@"` across all 7 value-taking flags in `db_backup.sh`, and guarded `$# -ge 2` before reading `$2` in `--watch|-w`, `--export|-e`, `--kill|-k`, `--kill-signal|-s`, `--restart|-r`, and `--restart-cmd` in `system_monitor.sh`, preserving `--watch` default `2s` when passed last or before another flag.
+- **Verification:** Observed RED (`24` failures in `test_db_backup.sh`, `13` in `test_system_monitor.sh`), then GREEN (`95/0` and `57/0` pass/fail), `shellcheck -x` clean on production scripts and `test_db_backup.sh` (plus `SC2317`-excluded clean on `test_system_monitor.sh`), and differential checks vs `main` matched.
+- **Risk:** `Risk: item 3 (CLI flag parser in modules 3 and 5)`
