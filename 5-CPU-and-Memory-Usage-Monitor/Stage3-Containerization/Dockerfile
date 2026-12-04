@@ -28,11 +28,11 @@ RUN pip install --no-cache-dir uv
 # Set working directory
 WORKDIR /build
 
-# Copy the build inputs. The package metadata names README.md as the readme
-# and hatchling builds the wheel from src/system_monitor, so all three have
-# to be in the build context before the install runs.
-COPY pyproject.toml README.md ./
-COPY src/ ./src/
+# Copy the build inputs from Stage2-Python-Unified (context: module root).
+# Package metadata names README.md as the readme and hatchling builds the
+# wheel from src/system_monitor, so all three must enter the build stage.
+COPY Stage2-Python-Unified/pyproject.toml Stage2-Python-Unified/README.md ./
+COPY Stage2-Python-Unified/src/ ./src/
 
 # Create a virtual environment and install dependencies
 # Using UV for faster installation.
@@ -81,7 +81,7 @@ WORKDIR /app
 RUN chown monitor:monitor /app
 
 # Copy application code
-COPY --chown=monitor:monitor src/ ./src/
+COPY --chown=monitor:monitor Stage2-Python-Unified/src/ ./src/
 
 # Create logs directory with proper permissions
 RUN mkdir -p /app/logs && chown monitor:monitor /app/logs

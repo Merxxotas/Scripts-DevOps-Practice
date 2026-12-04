@@ -69,34 +69,30 @@ Push to `main` branch triggers automated testing and Docker image publishing.
 │   ├── pyproject.toml
 │   ├── README.md
 │   └── README-Use-Cases.md
-├── Stage3-Containerization/         # Docker deployment
+├── Stage3-Containerization/         # Docker deployment (builds Stage 2)
 │   ├── Dockerfile                   # Multi-stage build, non-root runtime
 │   ├── docker-compose.yml           # Deployment profiles
-│   ├── .dockerignore
-│   ├── src/system_monitor/          # Same package as Stage 2
 │   ├── README.md
 │   └── README-Use-Cases.md
 ├── Stage4-CI-CD-Pipeline/           # CI/CD documentation
-│   ├── README.md                    # How the root workflow is wired
-│   └── setup.sh
+│   └── README.md                    # How the root workflow is wired
 ├── tests/                           # Stage 1 suites (Bash and PowerShell)
 ├── docs/                            # ARCHITECTURE_COMPARISON, SCENARIOS, labs
 ├── README.md
 ├── SPECS.md                         # Module contract and architecture decisions
 ├── ROADMAP.md
-├── sync-stage3.sh                   # Mirror Stage 2 shared files into Stage 3
 ├── CODESTYLE.md
+├── .dockerignore                    # Context filter for Stage 3 Docker builds
 └── .gitignore
 ```
 
 The repository CI for this module lives at the repository root in
 `.github/workflows/ci-cpu-monitor.yml`; it is not duplicated here.
 
-Stage 3 carries a byte-identical mirror of Stage 2's shared files
-(`pyproject.toml`, `src/system_monitor/`, `tests/`). Stage 2 is the source of
-truth — after changing any of them, run `./sync-stage3.sh` from this
-directory (`--check` verifies without copying). CI fails the pipeline on
-drift, so one-sided edits cannot merge.
+`Stage2-Python-Unified` is the single source of truth for the Python
+package. `Stage3-Containerization/Dockerfile` and `docker-compose.yml`
+build directly from `Stage2-Python-Unified` using the module root as the
+build context, eliminating duplicate package files.
 
 ---
 
@@ -222,5 +218,5 @@ Complete these deployment checks; this checklist is not a production certificati
 
 - [ ] Choose the native, Python, or container deployment stage explicitly.
 - [ ] Set the watch interval and output format for the receiving monitoring system.
-- [ ] For Python changes, check Stage 2/Stage 3 parity with `sync-stage3.sh --check`.
+- [ ] For Python or container changes, run `Stage2-Python-Unified` tests and verify the Stage 3 container build.
 - [ ] For containers, verify the selected profile restrictions and health check.

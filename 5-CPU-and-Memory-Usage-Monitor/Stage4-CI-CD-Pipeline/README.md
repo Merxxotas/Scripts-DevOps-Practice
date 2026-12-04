@@ -50,20 +50,19 @@ pipeline also triggers a run.
 | `test-bash` | `ubuntu-24.04`, `macos-26` | the Bash test suite |
 | `lint-powershell` | `windows-2022` | PSScriptAnalyzer against the module settings file |
 | `test-powershell` | `windows-2022`, `ubuntu-24.04` | the PowerShell test suite |
-| `test-python` | 3 OS × Python 3.9/3.12/3.13 | `ruff check`, `ruff format --check` and `pytest` for Stage 2 **and** Stage 3 |
+| `test-python` | 3 OS × Python 3.10/3.12/3.14 | `ruff check`, `ruff format --check` and `pytest` for Stage 2 |
 | `build-docker` | `ubuntu-24.04` | builds the container image and smoke tests it |
 
-Python 3.9 is the floor declared in `pyproject.toml`, so it is always in the
+Python 3.10 is the floor declared in `pyproject.toml`, so it is always in the
 matrix. The OS versions are pinned explicitly rather than tracked as
 `-latest`, so a runner update cannot change the result of a run.
 
-### Why Stage 3 is tested separately from Stage 2
+### Single Python package source
 
-`Stage2-Python-Unified` and `Stage3-Containerization` each carry their own
-copy of the `system_monitor` package, and the Stage 3 Dockerfile installs
-the package from **its own** `src/`. Testing only Stage 2 would leave the
-tree the container actually ships completely unverified, so both are linted
-and tested.
+`Stage3-Containerization/Dockerfile` builds directly from
+`Stage2-Python-Unified` using the module root as its build context. There is
+no mirrored package copy in Stage 3, so `test-python` verifies Stage 2 once
+and `build-docker` builds and smoke-tests the container from that single tree.
 
 ---
 
@@ -83,7 +82,7 @@ pwsh -Command "Invoke-ScriptAnalyzer \
   -Path 5-CPU-and-Memory-Usage-Monitor/Stage1-Native-Scripts/system_monitor.ps1 \
   -Settings 5-CPU-and-Memory-Usage-Monitor/Stage1-Native-Scripts/PSScriptAnalyzerSettings.psd1"
 
-# Stage 2 and Stage 3 - Python
+# Stage 2 - Python
 cd 5-CPU-and-Memory-Usage-Monitor/Stage2-Python-Unified
 uv venv .venv && uv pip install -e ".[dev]"
 uv run ruff check src tests
@@ -91,8 +90,8 @@ uv run ruff format --check src tests
 uv run pytest
 
 # Stage 3 - container image
-cd 5-CPU-and-Memory-Usage-Monitor/Stage3-Containerization
-docker build -t system-monitor:local .
+cd ..
+docker build -f Stage3-Containerization/Dockerfile -t system-monitor:local .
 docker run --rm system-monitor:local --version
 ```
 

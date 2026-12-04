@@ -56,7 +56,7 @@ One workflow at the repository root, path-filtered to this module.
 - [x] Bash linting and tests on Linux and macOS
 - [x] PowerShell analysis and tests on Windows and Linux
 - [x] Python linting and tests across three operating systems and three
-      Python versions, for Stage 2 and Stage 3
+      Python versions, for Stage 2
 - [x] Container build and smoke test
 - [x] The operating system versions are pinned
 

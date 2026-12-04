@@ -16,15 +16,15 @@ services:
   # --------------------------------------------------------------------------
   monitor-dev:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: Stage3-Containerization/Dockerfile
       target: runtime
     image: system-monitor:dev
     container_name: sysmon-dev
     
     # Mount local code for live reloading
     volumes:
-      - ./src:/app/src:ro  # Read-only mount of source code
+      - ../Stage2-Python-Unified/src:/app/src:ro  # Read-only mount of source code
       - ./logs:/app/logs   # Persistent logs
     
     # Environment variables
@@ -54,8 +54,8 @@ services:
   # --------------------------------------------------------------------------
   monitor-prod:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: Stage3-Containerization/Dockerfile
       target: runtime
     image: system-monitor:latest
     container_name: sysmon-prod
@@ -64,6 +64,10 @@ services:
     profiles:
       - prod
     
+    # Share the host PID namespace so monitor-prod reports host processes
+    # alongside SYS_PTRACE; remove this line to scope to container PIDs only.
+    pid: host
+
     # Resource limits (prevent container from consuming all host resources)
     deploy:
       resources:
@@ -111,8 +115,8 @@ services:
   # --------------------------------------------------------------------------
   monitor-once:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: Stage3-Containerization/Dockerfile
       target: runtime
     image: system-monitor:latest
     container_name: sysmon-once
@@ -136,8 +140,8 @@ services:
   # --------------------------------------------------------------------------
   monitor-test:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: Stage3-Containerization/Dockerfile
       # The test target adds the test dependencies to the same interpreter the
       # package lives in.
       target: test
@@ -149,8 +153,8 @@ services:
     
     # Mount tests for execution
     volumes:
-      - ./tests:/app/tests:ro
-      - ./pyproject.toml:/app/pyproject.toml:ro
+      - ../Stage2-Python-Unified/tests:/app/tests:ro
+      - ../Stage2-Python-Unified/pyproject.toml:/app/pyproject.toml:ro
     
     # The entrypoint is overridden because the default one is the monitor
     # itself, and this service runs the test suite instead. The image already
@@ -174,8 +178,8 @@ services:
   # --------------------------------------------------------------------------
   monitor-watch:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: Stage3-Containerization/Dockerfile
       target: runtime
     image: system-monitor:latest
     container_name: sysmon-watch

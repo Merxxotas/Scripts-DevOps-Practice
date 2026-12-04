@@ -132,7 +132,7 @@ declared in `pyproject.toml`.
 
 ```bash
 cd ../Stage3-Containerization
-docker build -t system-monitor:lab .
+docker build -f Dockerfile -t system-monitor:lab ..
 ```
 
 Expected:
@@ -147,7 +147,8 @@ Successfully built ...
 Two details in that Dockerfile are worth knowing, because both were broken
 once:
 
-* The builder stage copies `pyproject.toml`, `README.md` **and** `src/`.
+* The builder stage uses the parent module directory (`..`) as its context and
+  copies `Stage2-Python-Unified/pyproject.toml`, `README.md`, **and** `src/`.
   The package metadata names `README.md` as the readme and hatchling builds
   the wheel from `src/system_monitor`, so the install fails without all
   three.
