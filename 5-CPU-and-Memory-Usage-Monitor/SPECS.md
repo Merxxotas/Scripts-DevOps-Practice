@@ -15,7 +15,7 @@ The module ships three implementations of the same tool:
 | Stage | Implementation | Runtime |
 | :--- | :--- | :--- |
 | 1 | Native scripts | Bash 4+ / PowerShell 5.1+ |
-| 2 | Unified package | Python 3.9+ |
+| 2 | Unified package | Python 3.10+ |
 | 3 | Container image | Alpine 3.18+ |
 
 Stage 4 is the CI pipeline, which lives at the repository root rather than

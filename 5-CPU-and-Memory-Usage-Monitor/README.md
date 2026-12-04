@@ -11,7 +11,7 @@ This repository demonstrates a complete DevOps journey through four evolutionary
 | Stage | Technology | Purpose | Status |
 |-------|------------|---------|--------|
 | **Stage 1** | Bash + PowerShell | Native system monitoring | Complete |
-| **Stage 2** | Python 3.9+ | Type-safe unified implementation | Complete |
+| **Stage 2** | Python 3.10+ | Type-safe unified implementation | Complete |
 | **Stage 3** | Docker | Containerized deployment | Complete |
 | **Stage 4** | GitHub Actions | Automated CI/CD pipelines | Complete |
 
@@ -131,7 +131,7 @@ build context, eliminating duplicate package files.
 ### Stage 4: CI/CD Pipeline
 - 3 GitHub Actions workflows
 - Multi-OS testing (Ubuntu, macOS, Windows)
-- Multi-Python version matrix (3.9-3.12)
+- Multi-Python version matrix (3.10-3.14)
 - Trivy security scanning
 - Automated Docker Hub publishing
 - Release automation on version tags
@@ -164,7 +164,7 @@ build context, eliminating duplicate package files.
 | Stage | Requirements |
 |-------|--------------|
 | Stage 1 | Bash 4.0+ OR PowerShell 5.1+ |
-| Stage 2 | Python 3.9+, UV (recommended) |
+| Stage 2 | Python 3.10+, UV (recommended) |
 | Stage 3 | Docker 24+, Docker Compose 2+ |
 | Stage 4 | GitHub account, Docker Hub (optional) |
 

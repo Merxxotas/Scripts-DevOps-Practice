@@ -33,7 +33,7 @@ test suite.
 - [x] `pyproject.toml` with the uv workflow
 - [x] pytest suite, 45 tests
 - [x] `ruff check` and `ruff format --check` report no findings
-- [x] The suite passes on Python 3.9, the declared floor
+- [x] The suite passes on Python 3.10+, the declared floor
 - [x] The `--cpu-threshold` and `--mem-threshold` options reach the output
 
 ## Phase 3 — Containerization

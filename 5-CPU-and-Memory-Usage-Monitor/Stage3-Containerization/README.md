@@ -221,10 +221,12 @@ docker run --rm \
 Run tests inside a container:
 
 ```bash
-# Run unit tests
+# Build the test stage image and run unit tests
+docker build --target test -f Dockerfile -t system-monitor:test ..
 docker run --rm \
   -v "$(cd ../Stage2-Python-Unified && pwd)/tests:/app/tests:ro" \
   -v "$(cd ../Stage2-Python-Unified && pwd)/pyproject.toml:/app/pyproject.toml:ro" \
+  -e PYTHONPATH=/app/src \
   --entrypoint /opt/venv/bin/python \
   system-monitor:test \
   -m pytest /app/tests -v

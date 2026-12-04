@@ -3,7 +3,7 @@
 > **Goal:** install the Python package, verify its tests, and build the
 > container image that ships it.
 >
-> **Time:** 20 minutes · **Prerequisites:** Python 3.9 or newer, `uv`,
+> **Time:** 20 minutes · **Prerequisites:** Python 3.10 or newer, `uv`,
 > and Docker for the last step.
 
 ---
@@ -123,7 +123,7 @@ All checks passed!
 ```
 
 Both gates run in CI, on three operating systems and three Python
-versions. Python 3.9 is always in the matrix because it is the floor
+versions. Python 3.10 is always in the matrix because it is the floor
 declared in `pyproject.toml`.
 
 ---

@@ -9,7 +9,7 @@
 | Feature | Status | Notes |
 |---------|--------|-------|
 | **Platforms** | Yes | Linux, macOS, Windows |
-| **Python Version** | 3.9+ | Type hints throughout |
+| **Python Version** | 3.10+ | Type hints throughout |
 | **CLI Framework** | Click | Comprehensive help, validation |
 | **Monitoring** | psutil | CPU, Memory, Disk, Process |
 | **Export Formats** | JSON, CSV, Display | All with color coding |
@@ -256,6 +256,6 @@ MIT License - See main project for details.
 ---
 
 **Version**: 2.0.0  
-**Python**: 3.9+  
+**Python**: 3.10+
 **Package Manager**: UV (recommended) / pip  
 **Maintainer**: DevOps Capstone Project
