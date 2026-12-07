@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -129,7 +130,7 @@ def cli(
         run_monitor(ctx.obj, watch)
 
 
-def run_monitor(config: dict, watch_mode: bool) -> None:
+def run_monitor(config: dict[str, Any], watch_mode: bool) -> None:
     """
     Run the monitor (single snapshot or watch mode).
 
@@ -163,6 +164,9 @@ def run_monitor(config: dict, watch_mode: bool) -> None:
         click.echo("", err=True)
         time.sleep(1)
 
+        first_tick = True
+        json_watch = JSONExporter()
+        csv_watch = CSVExporter()
         try:
             while True:
                 # Clear screen (cross-platform)
@@ -176,11 +180,12 @@ def run_monitor(config: dict, watch_mode: bool) -> None:
                 # Export if path specified
                 if export_path:
                     if output_format == "json":
-                        exporters["json"].export_to_file(snapshot, export_path)
+                        json_watch.append_to_array_file(snapshot, export_path, reset=first_tick)
                     elif output_format == "csv":
-                        exporters["csv"].export_to_file(snapshot, export_path)
+                        csv_watch.export_to_file(snapshot, export_path, append=not first_tick)
                     click.echo(f"\n[Logged to: {export_path.name}]", err=True)
 
+                first_tick = False
                 click.echo(
                     f"\nLast update: {time.strftime('%H:%M:%S')} | Next refresh in {interval}s (Ctrl+C to quit)",
                     err=True,
@@ -228,7 +233,7 @@ def run_monitor(config: dict, watch_mode: bool) -> None:
     help="Signal to send (default: TERM)",
 )
 @click.pass_obj
-def kill(config: dict, target: str, force: bool, signal: str) -> None:
+def kill(config: dict[str, Any], target: str, force: bool, signal: str) -> None:
     """
     Kill a process by PID or name.
 
@@ -242,23 +247,23 @@ def kill(config: dict, target: str, force: bool, signal: str) -> None:
       system-monitor kill firefox -s KILL   # Use SIGKILL
     """
     monitor: SystemMonitor = config["monitor"]
+    is_force = force or signal.upper() == "KILL"
 
     # Determine if target is PID or name
     if target.isdigit():
         pid = int(target)
-        success, message = monitor.kill_process(pid, force=(force or signal == "KILL"))
+        success, message = monitor.kill_process(pid, force=is_force)
         if success:
             click.echo(f"✓ {message}")
         else:
             click.echo(f"✗ {message}", err=True)
             sys.exit(1)
     else:
-        attempted, killed, message = monitor.kill_process_by_name(
-            target, force=(force or signal == "KILL")
-        )
-        click.echo(message)
-        if killed == 0 and attempted > 0:
+        attempted, killed, message = monitor.kill_process_by_name(target, force=is_force)
+        if attempted == 0 or killed < attempted:
+            click.echo(f"✗ {message}", err=True)
             sys.exit(1)
+        click.echo(f"✓ {message}")
 
 
 @cli.command()
@@ -266,7 +271,7 @@ def kill(config: dict, target: str, force: bool, signal: str) -> None:
 @click.option("--command", "-c", help="Custom command to restart with (optional)")
 @click.option("--force", "-f", is_flag=True, help="Force kill without graceful shutdown")
 @click.pass_obj
-def restart(config: dict, target: str, command: str | None, force: bool) -> None:
+def restart(config: dict[str, Any], target: str, command: str | None, force: bool) -> None:
     """
     Restart a process by PID or name.
 
@@ -281,9 +286,9 @@ def restart(config: dict, target: str, command: str | None, force: bool) -> None
     monitor: SystemMonitor = config["monitor"]
 
     # Determine if target is PID or name
-    target_id = int(target) if target.isdigit() else target
+    target_id: int | str = int(target) if target.isdigit() else target
 
-    success, message = monitor.restart_process(target_id, command)
+    success, message = monitor.restart_process(target_id, command, force=force)
     if success:
         click.echo(f"✓ {message}")
     else:
@@ -294,7 +299,7 @@ def restart(config: dict, target: str, command: str | None, force: bool) -> None
 @cli.command(name="kill-log")
 @click.option("--lines", "-n", default=10, type=int, help="Number of lines to show (default: 10)")
 @click.pass_obj
-def kill_log(config: dict, lines: int) -> None:
+def kill_log(config: dict[str, Any], lines: int) -> None:
     """
     Show recent kill/restart actions.
 

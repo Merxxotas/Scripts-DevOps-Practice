@@ -34,7 +34,7 @@ def sample_snapshot() -> SystemSnapshot:
             ProcessInfo("chrome", 5678, 15.0, 256.0),
         ],
         aggregated_totals=[
-            ProcessInfo("python", 0, 0.0, 1024.0),
+            ProcessInfo("python", 0, 0.0, 1024.0, instances=3),
         ],
     )
 
@@ -84,8 +84,22 @@ class TestCSVExporter:
         assert rows[0][0] == "timestamp"
         assert "metric_type" in rows[0]
 
-        # Should have multiple rows (system + processes + disks)
+        # Should have multiple rows (system + processes + disks + aggregate)
         assert len(rows) > 1
+        agg_rows = [row for row in rows if row[2] == "aggregate"]
+        assert len(agg_rows) == 1
+        assert agg_rows[0][3] == "python"
+        assert agg_rows[0][6] == "1024.0"
+        assert agg_rows[0][7] == "3"
+
+    def test_zero_cpu_and_memory_not_dropped(self) -> None:
+        """Test that 0.0% CPU and memory are preserved rather than turned into empty cells."""
+        snap = SystemSnapshot(datetime(2024, 1, 1), "Linux", 0.0, 0.0, [], [], [], [])
+        out = io.StringIO()
+        CSVExporter().export(snap, out)
+        rows = list(csv.reader(io.StringIO(out.getvalue())))
+        assert rows[1][5] == "0.0"
+        assert rows[2][6] == "0.0"
 
     def test_export_to_file(self, sample_snapshot: SystemSnapshot, tmp_path: Path) -> None:
         """Test exporting to a file."""
