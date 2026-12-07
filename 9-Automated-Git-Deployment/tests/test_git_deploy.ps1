@@ -370,6 +370,18 @@ $dparent = ([regex]::Matches($deployText, "-ErrorAction Stop")).Count
 if ($dparent -ge 2) { Write-Host "[PASS] Test 30: backup enumerations use -ErrorAction Stop" -ForegroundColor Green; $script:PassedCount++ }
 else { Write-Host "[FAIL] Test 30: backup enumerations missing -ErrorAction Stop (found $dparent)" -ForegroundColor Red; $script:FailedCount++ }
 
+# Test 31: -Json deploy keeps stdout clean when post-deploy tools emit output or are missing
+$repos = New-TestRepo -Name "t31"; Set-GitIdentity -Repo $repos.App
+"remote" | Set-Content -LiteralPath (Join-Path $repos.Seed "file.txt")
+& git -C $repos.Seed add file.txt | Out-Null
+& git -C $repos.Seed -c user.name=Test -c user.email=test@example.com commit -q -m "update" | Out-Null
+& git -C $repos.Seed push -q origin HEAD:main | Out-Null
+Invoke-Deploy -ScriptArgs @("-AppDir", $repos.App, "-BackupDir", (Join-Path $TestSandbox "backups31"), "-Json")
+Assert-Equal 0 $script:LastExitCode "Test 31a: deploy -Json exits 0"
+$parsed31 = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+Assert-Equal "deployed" $parsed31.result "Test 31b: deploy -Json stdout parses cleanly"
+Assert-Equal $repos.App $parsed31.app_dir "Test 31c: deploy -Json escapes app_dir paths"
+
 # Summary
 Write-Host ""
 Write-Host "========================================"

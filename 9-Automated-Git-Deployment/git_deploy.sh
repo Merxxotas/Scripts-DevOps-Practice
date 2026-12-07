@@ -42,6 +42,10 @@ FAILED_COUNT=0
 # Helpers
 # ------------------------------------------------------------------------------
 
+run_deploy_cmd() {
+    if [[ "$OUTPUT_MODE" == "human" ]]; then "$@" 2>/dev/null; else "$@" >/dev/null 2>&1; fi
+}
+
 # Validate that an option flag has a following non-empty argument; invoke as `require_value "$@"`.
 require_value() {
     if [[ $# -lt 2 || -z "${2:-}" ]]; then
@@ -445,7 +449,7 @@ main() {
     if [[ "$OUTPUT_MODE" == "human" ]]; then printf "%bChanges detected. Deploying...%b\n" "$COLOR_YELLOW" "$COLOR_RESET"; fi
 
     # Pull
-    if git pull origin "$BRANCH" 2>/dev/null; then
+    if run_deploy_cmd git pull origin "$BRANCH"; then
         if [[ "$OUTPUT_MODE" == "human" ]]; then printf "%b✓ Code updated%b\n" "$COLOR_GREEN" "$COLOR_RESET"; fi
         DEPLOYED=true
         log_message "INFO" "Code updated ($APP_DIR)."
@@ -455,28 +459,32 @@ main() {
             if [[ "$OUTPUT_MODE" == "human" ]]; then printf "\n%bRunning post-deployment tasks...%b\n" "$COLOR_YELLOW" "$COLOR_RESET"; fi
             if [[ -f "package.json" ]]; then
                 if command -v npm >/dev/null 2>&1; then
-                    if npm install 2>/dev/null; then
+                    if run_deploy_cmd npm install; then
                         if [[ "$OUTPUT_MODE" == "human" ]]; then printf "%b✓ Dependencies installed%b\n" "$COLOR_GREEN" "$COLOR_RESET"; fi
                     else
                         if [[ "$OUTPUT_MODE" == "human" ]]; then printf "%b✗ npm install failed.%b\n" "$COLOR_RED" "$COLOR_RESET" >&2; fi
                         FAILED_COUNT=$((FAILED_COUNT + 1))
                         log_message "ERROR" "npm install failed."
                     fi
-                else
+                elif [[ "$OUTPUT_MODE" == "human" ]]; then
                     printf "%b⚠ npm not found, skipping.%b\n" "$COLOR_YELLOW" "$COLOR_RESET"
+                else
+                    printf "%b⚠ npm not found, skipping.%b\n" "$COLOR_YELLOW" "$COLOR_RESET" >&2
                 fi
             fi
             # Service restart
             if command -v systemctl >/dev/null 2>&1; then
-                if systemctl restart "$SERVICE_NAME" 2>/dev/null; then
+                if run_deploy_cmd systemctl restart "$SERVICE_NAME"; then
                     if [[ "$OUTPUT_MODE" == "human" ]]; then printf "%b✓ Service %s restarted%b\n" "$COLOR_GREEN" "$SERVICE_NAME" "$COLOR_RESET"; fi
                 else
                     if [[ "$OUTPUT_MODE" == "human" ]]; then printf "%b✗ Service restart failed.%b\n" "$COLOR_RED" "$COLOR_RESET" >&2; fi
                     FAILED_COUNT=$((FAILED_COUNT + 1))
                     log_message "ERROR" "Service restart failed ($SERVICE_NAME)."
                 fi
-            else
+            elif [[ "$OUTPUT_MODE" == "human" ]]; then
                 printf "%b⚠ systemctl not found, skipping service restart.%b\n" "$COLOR_YELLOW" "$COLOR_RESET"
+            else
+                printf "%b⚠ systemctl not found, skipping service restart.%b\n" "$COLOR_YELLOW" "$COLOR_RESET" >&2
             fi
         fi
     else

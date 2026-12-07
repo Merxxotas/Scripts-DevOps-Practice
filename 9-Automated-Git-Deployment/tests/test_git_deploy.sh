@@ -71,6 +71,7 @@ case "$1" in
     pull)
         echo "pull $2 $3" >> "$TEST_SANDBOX/git_pull_calls"
         if [[ -f "$TEST_SANDBOX/git_pull_fail" ]]; then exit 1; fi
+        echo "Updating a1b2c3d..e4f5a6b"
         exit 0
         ;;
     stash)
@@ -112,6 +113,7 @@ chmod +x "$FAKE_BIN/gzip"
 # Fake npm
 cat > "$FAKE_BIN/npm" <<'EOF'
 #!/bin/bash
+echo "added 42 packages in 1s"
 exit 0
 EOF
 chmod +x "$FAKE_BIN/npm"
@@ -119,6 +121,7 @@ chmod +x "$FAKE_BIN/npm"
 # Fake systemctl
 cat > "$FAKE_BIN/systemctl" <<'EOF'
 #!/bin/bash
+echo "Restarting service"
 exit 0
 EOF
 chmod +x "$FAKE_BIN/systemctl"
@@ -675,6 +678,23 @@ run_deploy_raw -a "$TEST_SANDBOX/appdir" -r "https://github.com/acme/widgets.git
     -b main --backup-dir "$TEST_SANDBOX/backups" --service myapp \
     --audit-log "$TEST_SANDBOX/audit39.log" --dry-run
 assert_equals 0 "$LAST_EXIT_CODE" "Test 39: valid guarded option values succeed"
+
+# Test 40: --json and --csv deploy keep stdout pure (no git pull/npm/systemctl/missing-tool leaks)
+t40_setup() {
+    setup; echo "l1" > "$TEST_SANDBOX/git_rev_local"; echo "r2" > "$TEST_SANDBOX/git_rev_remote"
+    echo '{"name":"a"}' > "$TEST_SANDBOX/appdir/package.json"
+}
+t40_setup; run_deploy -a "$TEST_SANDBOX/appdir" --json
+assert_equals 0 "$LAST_EXIT_CODE" "Test 40a: deploy --json exits 0"
+assert_equals "yes" "$(printf '%s' "$LAST_STDOUT" | python3 -m json.tool >/dev/null 2>&1 && echo yes || echo no)" "Test 40b: deploy --json pure"
+t40_setup; run_deploy -a "$TEST_SANDBOX/appdir" --csv
+assert_equals 0 "$LAST_EXIT_CODE" "Test 40c: deploy --csv exits 0"
+assert_equals "2" "$(printf '%s\n' "$LAST_STDOUT" | wc -l | tr -d ' ')" "Test 40d: deploy --csv 2 lines"
+t40_setup; no_post="$TEST_SANDBOX/no_post"; mkdir -p "$no_post"
+for c in git tar gzip date basename dirname tr realpath readlink touch sed grep cat mkdir rm wc; do command -v "$c" >/dev/null 2>&1 && ln -sf "$(command -v "$c")" "$no_post/$c"; done
+PATH="$no_post" run_deploy -a "$TEST_SANDBOX/appdir" --json
+assert_equals 0 "$LAST_EXIT_CODE" "Test 40e: missing-tool deploy exits 0"
+assert_equals "yes" "$(printf '%s' "$LAST_STDOUT" | python3 -m json.tool >/dev/null 2>&1 && echo yes || echo no)" "Test 40f: missing-tool warnings off stdout"
 
 # Summary
 echo ""

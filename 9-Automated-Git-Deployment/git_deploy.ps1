@@ -53,6 +53,13 @@ if ($Json -and $Csv) { Write-Host "$($Colors.Red)Error: Cannot use -Json and -Cs
 if ($Json) { $outputMode = "json" } elseif ($Csv) { $outputMode = "csv" }
 $humanMode = ($outputMode -eq "human")
 
+function Write-DeployJson([string]$ResultText, [int]$Failed) {
+    [PSCustomObject]@{
+        app_dir = $AppDir; repo_url = $RepoUrl; branch = $Branch
+        result = $ResultText; failed = $Failed
+    } | ConvertTo-Json -Depth 2 | Write-Host
+}
+
 # Strip embedded credentials (user[:pass]@) from a repo URL for display/logs.
 # git@host:path carries no secret (the user is the literal "git") and is left as-is.
 function Get-ScrubbedRepoUrl {
@@ -261,13 +268,7 @@ if ($DryRun) {
     }
     Write-AuditLog -Level "INFO" -Message "[DRY RUN] Deploy planned for '$AppDir'."
     if ($outputMode -eq "json") {
-        Write-Host "{"
-        Write-Host "  `"app_dir`": `"$AppDir`","
-        Write-Host "  `"repo_url`": `"$RepoUrl`","
-        Write-Host "  `"branch`": `"$Branch`","
-        Write-Host "  `"result`": `"dry-run`","
-        Write-Host "  `"failed`": 0"
-        Write-Host "}"
+        Write-DeployJson "dry-run" 0
     } elseif ($outputMode -eq "csv") {
         Write-Host "app_dir,repo_url,branch,result,failed"
         Write-Host "`"$AppDir`",`"$RepoUrl`",`"$Branch`",`"dry-run`",0"
@@ -311,13 +312,7 @@ if (-not $SkipBackup) {
         }
         Write-AuditLog -Level "ERROR" -Message "Backup failed."
         if ($outputMode -eq "json") {
-            Write-Host "{"
-            Write-Host "  `"app_dir`": `"$AppDir`","
-            Write-Host "  `"repo_url`": `"$RepoUrl`","
-            Write-Host "  `"branch`": `"$Branch`","
-            Write-Host "  `"result`": `"failed`","
-            Write-Host "  `"failed`": 1"
-            Write-Host "}"
+            Write-DeployJson "failed" 1
         } elseif ($outputMode -eq "csv") {
             Write-Host "app_dir,repo_url,branch,result,failed"
             Write-Host "`"$AppDir`",`"$RepoUrl`",`"$Branch`",`"failed`",1"
@@ -359,13 +354,7 @@ if (-not [string]::IsNullOrWhiteSpace($localRev) -and $localRev -eq $remoteRev) 
         Write-Host "============================================================" -ForegroundColor Blue
     }
     if ($outputMode -eq "json") {
-        Write-Host "{"
-        Write-Host "  `"app_dir`": `"$AppDir`","
-        Write-Host "  `"repo_url`": `"$RepoUrl`","
-        Write-Host "  `"branch`": `"$Branch`","
-        Write-Host "  `"result`": `"up-to-date`","
-        Write-Host "  `"failed`": $($Script:FailedCount)"
-        Write-Host "}"
+        Write-DeployJson "up-to-date" $Script:FailedCount
     } elseif ($outputMode -eq "csv") {
         Write-Host "app_dir,repo_url,branch,result,failed"
         Write-Host "`"$AppDir`",`"$RepoUrl`",`"$Branch`",`"up-to-date`",$($Script:FailedCount)"
@@ -379,7 +368,11 @@ if ($humanMode) { Write-Host "$($Colors.Yellow)Changes detected. Deploying...$($
 # Pull
 $pullOk = $false
 try {
-    & git pull origin $Branch
+    if ($humanMode) {
+        & git pull origin $Branch
+    } else {
+        & git pull origin $Branch *>$null
+    }
     if ($LASTEXITCODE -eq 0) { $pullOk = $true }
 } catch { $pullOk = $false }
 
@@ -393,7 +386,11 @@ if ($pullOk) {
         if (Test-Path -LiteralPath "package.json") {
             if (Get-Command npm -ErrorAction SilentlyContinue) {
                 try {
-                    & npm install
+                    if ($humanMode) {
+                        & npm install
+                    } else {
+                        & npm install *>$null
+                    }
                     if ($LASTEXITCODE -eq 0) {
                         if ($humanMode) { Write-Host "$($Colors.Green)✓ Dependencies installed$($Colors.Reset)" -ForegroundColor Green }
                     } else {
@@ -406,8 +403,10 @@ if ($pullOk) {
                     $Script:FailedCount++
                     Write-AuditLog -Level "ERROR" -Message "npm install failed."
                 }
-            } else {
+            } elseif ($humanMode) {
                 Write-Host "$($Colors.Yellow)⚠ npm not found, skipping.$($Colors.Reset)" -ForegroundColor Yellow
+            } else {
+                [Console]::Error.WriteLine("npm not found, skipping.")
             }
         }
         # Service restart
@@ -420,8 +419,10 @@ if ($pullOk) {
                 $Script:FailedCount++
                 Write-AuditLog -Level "ERROR" -Message "Service restart failed ($Service)."
             }
-        } else {
+        } elseif ($humanMode) {
             Write-Host "$($Colors.Yellow)⚠ iisreset not found, skipping service restart.$($Colors.Reset)" -ForegroundColor Yellow
+        } else {
+            [Console]::Error.WriteLine("iisreset not found, skipping service restart.")
         }
     }
 } else {
@@ -460,13 +461,7 @@ if ($humanMode) {
     Write-Host "============================================================" -ForegroundColor Blue
 }
 if ($outputMode -eq "json") {
-    Write-Host "{"
-    Write-Host "  `"app_dir`": `"$AppDir`","
-    Write-Host "  `"repo_url`": `"$RepoUrl`","
-    Write-Host "  `"branch`": `"$Branch`","
-    Write-Host "  `"result`": `"$ResultText`","
-    Write-Host "  `"failed`": $($Script:FailedCount)"
-    Write-Host "}"
+    Write-DeployJson $ResultText $Script:FailedCount
 } elseif ($outputMode -eq "csv") {
     Write-Host "app_dir,repo_url,branch,result,failed"
     Write-Host "`"$AppDir`",`"$RepoUrl`",`"$Branch`",`"$ResultText`",$($Script:FailedCount)"

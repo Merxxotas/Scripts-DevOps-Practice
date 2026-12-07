@@ -185,10 +185,14 @@ main() {
     fi
 
     vlog "Querying pods..."
-    local raw
+    local raw kubectl_rc=0
     raw="$(kubectl get pods -n "$NAMESPACE" -l "$LABEL" \
-        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{range .status.containerStatuses[*]}{.restartCount}{","}{end}{"\n"}{end}' \
-        2>/dev/null)" || raw=""
+        -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{range .status.containerStatuses[*]}{.restartCount}{","}{end}{"\n"}{end}')" || kubectl_rc=$?
+    if [[ "$kubectl_rc" -ne 0 ]]; then
+        err "Error: kubectl get pods failed (exit ${kubectl_rc})."
+        write_audit "0" "0" "error"
+        exit 2
+    fi
     vlog "raw: $raw"
 
     # Parse into arrays
