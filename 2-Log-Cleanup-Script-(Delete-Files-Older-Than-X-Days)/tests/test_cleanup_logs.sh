@@ -614,6 +614,55 @@ test_json_csv_mutual() {
     teardown
 }
 
+test_json_and_csv_special_chars() {
+    setup
+    local special_name=$'q"uote_\\back\ttab\nline\x01.log'
+    local special_file="$TEST_SANDBOX/$special_name"
+    printf 'payload\n' > "$special_file"
+    touch -t 200001010000 "$special_file"
+
+    local json_out csv_out vjson_out ec_json=0 ec_csv=0 parsed_json="" parsed_csv=""
+    json_out="$("$CLEANUP_SCRIPT" -d "$TEST_SANDBOX" -t 30 -n --json \
+        2>"$TEST_SANDBOX/err_j")" || ec_json=$?
+    vjson_out="$("$CLEANUP_SCRIPT" -d "$TEST_SANDBOX" -t 30 -n -v --json \
+        2>"$TEST_SANDBOX/err_vj")" || true
+    csv_out="$("$CLEANUP_SCRIPT" -d "$TEST_SANDBOX" -t 30 -n --csv \
+        2>"$TEST_SANDBOX/err_c")" || ec_csv=$?
+    assert_equals "0" "$ec_json" "Test ESCa: --json exits 0 with special characters"
+    assert_equals "0" "$ec_csv" "Test ESCb: --csv exits 0 with special characters"
+
+    if command -v python3 >/dev/null 2>&1; then
+        local tool_ok="yes"
+        printf '%s' "$json_out" | python3 -m json.tool >/dev/null 2>&1 || tool_ok="no"
+        assert_equals "yes" "$tool_ok" "Test ESCc: python3 -m json.tool accepts --json"
+        printf '%s' "$vjson_out" | python3 -m json.tool >/dev/null 2>&1 || tool_ok="no"
+        assert_equals "yes" "$tool_ok" "Test ESCd: -v --json stays valid JSON"
+        parsed_json="$(printf '%s' "$json_out" | python3 -c \
+            'import json,sys; print(json.load(sys.stdin)["files"][0]["path"])' \
+            2>/dev/null || echo "INVALID_JSON")"
+        parsed_csv="$(printf '%s' "$csv_out" | python3 -c \
+            'import csv,sys; print(list(csv.reader(sys.stdin))[1][0])' \
+            2>/dev/null || echo "INVALID_CSV")"
+        assert_equals "$special_file" "$parsed_json" "Test ESCe: JSON round-trips special chars"
+        assert_equals "$special_file" "$parsed_csv" "Test ESCf: CSV round-trips special chars"
+    fi
+    teardown
+}
+
+test_audit_write_failure_surfaced() {
+    setup
+    local blocker="$TEST_SANDBOX/not_a_dir"
+    printf 'file\n' > "$blocker"
+    local stdout_out stderr_out ec=0
+    stdout_out="$("$CLEANUP_SCRIPT" -d "$TEST_SANDBOX" -t 30 -n --json \
+        -l "$blocker/audit.log" 2>"$TEST_SANDBOX/audit_err")" || ec=$?
+    stderr_out="$(cat "$TEST_SANDBOX/audit_err")"
+    assert_equals "0" "$ec" "Test AUDa: unwritable audit log does not crash dry-run"
+    assert_contains "$stderr_out" "Warning: Failed to" "Test AUDb: audit failure warns stderr"
+    assert_contains "$stdout_out" '"outcome": "dry-run"' "Test AUDc: stdout JSON stays clean"
+    teardown
+}
+
 test_help_menu
 test_missing_directory
 test_safety_guardrails
@@ -624,6 +673,8 @@ test_audit_logging
 test_json_dry_run
 test_csv_dry_run
 test_json_csv_mutual
+test_json_and_csv_special_chars
+test_audit_write_failure_surfaced
 test_retention_zero_rejected
 test_min_size_garbage_rejected
 test_guardrail_subtree
