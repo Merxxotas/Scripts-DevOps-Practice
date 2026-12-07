@@ -18,10 +18,19 @@ class ProcessInfo:
     pid: int
     cpu_percent: float
     ram_mb: float
+    instances: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
-        return asdict(self)
+        data: dict[str, Any] = {
+            "name": self.name,
+            "pid": self.pid,
+            "cpu_percent": self.cpu_percent,
+            "ram_mb": self.ram_mb,
+        }
+        if self.instances != 1:
+            data["instances"] = self.instances
+        return data
 
 
 @dataclass
@@ -87,7 +96,9 @@ class SystemSnapshot:
             "disk_usage": [d.to_dict() for d in self.disk_usage],
             "disk_io": [d.to_dict() for d in self.disk_io],
             "top_processes": [p.to_dict() for p in self.top_processes],
-            "aggregated_totals": [p.to_dict() for p in self.aggregated_totals],
+            "aggregated_totals": [
+                {**p.to_dict(), "instances": p.instances} for p in self.aggregated_totals
+            ],
         }
 
 

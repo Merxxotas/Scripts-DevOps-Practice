@@ -5,8 +5,10 @@ Uses psutil for cross-platform system information.
 
 from __future__ import annotations
 
+import logging
 import platform
-import sys
+import subprocess
+import time
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +23,9 @@ from .models import (
     ProcessInfo,
     SystemSnapshot,
 )
+
+logger = logging.getLogger(__name__)
+_METRIC_ERRORS = (psutil.Error, OSError, ValueError, RuntimeError)
 
 
 class SystemMonitor:
@@ -53,9 +58,9 @@ class SystemMonitor:
             CPU usage as percentage (0-100), or None if unavailable
         """
         try:
-            return psutil.cpu_percent(interval=1)
-        except Exception as e:
-            print(f"Warning: Could not read CPU usage: {e}", file=sys.stderr)
+            return float(psutil.cpu_percent(interval=1))
+        except _METRIC_ERRORS as exc:
+            logger.warning("Could not read CPU usage: %s", exc)
             return None
 
     def get_memory_usage(self) -> float | None:
@@ -66,9 +71,9 @@ class SystemMonitor:
             Memory usage as percentage (0-100), or None if unavailable
         """
         try:
-            return psutil.virtual_memory().percent
-        except Exception as e:
-            print(f"Warning: Could not read memory usage: {e}", file=sys.stderr)
+            return float(psutil.virtual_memory().percent)
+        except _METRIC_ERRORS as exc:
+            logger.warning("Could not read memory usage: %s", exc)
             return None
 
     def get_disk_usage(self) -> list[DiskUsage]:
@@ -96,11 +101,11 @@ class SystemMonitor:
                             else 0.0,
                         )
                     )
-                except PermissionError:
+                except (PermissionError, OSError):
                     # Skip partitions we can't access
                     continue
-        except Exception as e:
-            print(f"Warning: Could not read disk usage: {e}", file=sys.stderr)
+        except _METRIC_ERRORS as exc:
+            logger.warning("Could not read disk usage: %s", exc)
 
         return disks
 
@@ -128,8 +133,8 @@ class SystemMonitor:
                             write_bytes_per_sec=getattr(stats, "write_bytes", None),
                         )
                     )
-        except Exception as e:
-            print(f"Warning: Could not read disk I/O: {e}", file=sys.stderr)
+        except _METRIC_ERRORS as exc:
+            logger.warning("Could not read disk I/O: %s", exc)
 
         return io_stats
 
@@ -162,8 +167,8 @@ class SystemMonitor:
                     )
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
-        except Exception as e:
-            print(f"Warning: Could not read process data: {e}", file=sys.stderr)
+        except _METRIC_ERRORS as exc:
+            logger.warning("Could not read process data: %s", exc)
 
         # Sort by RAM usage descending
         return sorted(processes, key=lambda p: p.ram_mb, reverse=True)[:top_n]
@@ -189,8 +194,8 @@ class SystemMonitor:
                     aggregated[name] = (current_ram + ram_mb, count + 1)
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
-        except Exception as e:
-            print(f"Warning: Could not read aggregated data: {e}", file=sys.stderr)
+        except _METRIC_ERRORS as exc:
+            logger.warning("Could not read aggregated data: %s", exc)
 
         # Convert to ProcessInfo list
         result = [
@@ -199,6 +204,7 @@ class SystemMonitor:
                 pid=0,  # Aggregated, no single PID
                 cpu_percent=0.0,
                 ram_mb=round(total_ram, 2),
+                instances=count,
             )
             for name, (total_ram, count) in aggregated.items()
         ]
@@ -254,11 +260,11 @@ class SystemMonitor:
             return True, f"Process {pid} ({name}) terminated"
 
         except psutil.NoSuchProcess:
-            # Process already gone - consider this success
-            return True, f"Process {pid} was not running"
-        except Exception as e:
-            self._log_action("KILL", pid, "FAILED", str(e))
-            return False, f"Failed to kill process {pid}: {e}"
+            self._log_action("KILL", pid, "FAILED", "Process not running")
+            return False, f"Process {pid} was not running"
+        except (psutil.AccessDenied, psutil.ZombieProcess, psutil.Error, OSError) as exc:
+            self._log_action("KILL", pid, "FAILED", str(exc))
+            return False, f"Failed to kill process {pid}: {exc}"
 
     def kill_process_by_name(self, name: str, force: bool = False) -> tuple[int, int, str]:
         """
@@ -276,6 +282,8 @@ class SystemMonitor:
 
         try:
             procs = [p for p in psutil.process_iter(["name", "pid"]) if p.info.get("name") == name]
+            if not procs:
+                return 0, 0, f"No processes found matching '{name}'"
 
             for proc in procs:
                 attempted += 1
@@ -285,16 +293,20 @@ class SystemMonitor:
 
             return attempted, killed, f"Killed {killed}/{attempted} processes matching '{name}'"
 
-        except Exception as e:
-            return attempted, killed, f"Error killing processes: {e}"
+        except (psutil.Error, OSError) as exc:
+            logger.warning("Error killing processes matching '%s': %s", name, exc)
+            return attempted, killed, f"Error killing processes: {exc}"
 
-    def restart_process(self, target: int | str, command: str | None = None) -> tuple[bool, str]:
+    def restart_process(
+        self, target: int | str, command: str | None = None, force: bool = False
+    ) -> tuple[bool, str]:
         """
         Restart a process by PID or name.
 
         Args:
             target: PID (int) or process name (str)
             command: Optional command to restart with
+            force: If True, force kill without graceful shutdown
 
         Returns:
             Tuple of (success, message)
@@ -304,7 +316,7 @@ class SystemMonitor:
                 proc = psutil.Process(target)
                 proc.name()
                 cmdline = command or " ".join(proc.cmdline())
-                self.kill_process(target)
+                killed, kill_msg = self.kill_process(target, force=force)
             else:
                 # Find first matching process
                 procs = [
@@ -317,26 +329,26 @@ class SystemMonitor:
 
                 proc = procs[0]
                 proc.info.get("name")
-                cmdline = command or " ".join(proc.info.get("cmdline", []))
-                self.kill_process(proc.pid)
+                cmdline = command or " ".join(proc.info.get("cmdline") or [])
+                killed, kill_msg = self.kill_process(proc.pid, force=force)
+
+            if not killed:
+                self._log_action("RESTART", target, "FAILED", kill_msg)
+                return False, kill_msg
 
             # Wait a moment then restart
-            import time
-
             time.sleep(1)
 
             if cmdline:
-                import subprocess
-
                 subprocess.Popen(cmdline, shell=True)
                 self._log_action("RESTART", target, "SUCCESS", f"Command: {cmdline}")
                 return True, f"Process restarted with command: {cmdline}"
 
             return True, "Process killed (no restart command provided)"
 
-        except Exception as e:
-            self._log_action("RESTART", target, "FAILED", str(e))
-            return False, f"Failed to restart: {e}"
+        except (psutil.Error, OSError, subprocess.SubprocessError, ValueError) as exc:
+            self._log_action("RESTART", target, "FAILED", str(exc))
+            return False, f"Failed to restart: {exc}"
 
     def _log_action(self, action: str, target: Any, result: str, details: str) -> None:
         """Log kill/restart actions to file."""
@@ -348,19 +360,19 @@ class SystemMonitor:
                 result=result,
                 details=details,
             )
-            with open(self.kill_log_path, "a") as f:
+            with open(self.kill_log_path, "a", encoding="utf-8") as f:
                 f.write(
                     f"[{action_record.timestamp.isoformat()}] [{action}] Target: {target} | Result: {result} | {details}\n"
                 )
-        except Exception:
-            pass  # Silently fail logging
+        except OSError as exc:
+            logger.warning("Failed to write kill log to %s: %s", self.kill_log_path, exc)
 
     def get_kill_log(self, lines: int = 10) -> list[str]:
         """Get recent kill/restart actions."""
         try:
             if self.kill_log_path.exists():
-                with open(self.kill_log_path) as f:
+                with open(self.kill_log_path, encoding="utf-8") as f:
                     return f.readlines()[-lines:]
-        except Exception:
-            pass
+        except OSError as exc:
+            logger.warning("Failed to read kill log from %s: %s", self.kill_log_path, exc)
         return []

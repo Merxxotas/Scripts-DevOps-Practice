@@ -16,10 +16,11 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: System :: Monitoring",
     "Topic :: System :: Systems Administration",
     "Typing :: Typed",
@@ -45,10 +46,10 @@ dev = [
 system-monitor = "system_monitor.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/yourusername/system-monitor"
-Documentation = "https://github.com/yourusername/system-monitor#readme"
-Repository = "https://github.com/yourusername/system-monitor.git"
-Issues = "https://github.com/yourusername/system-monitor/issues"
+Homepage = "https://github.com/Merxxotas/Scripts-DevOps-Practice/tree/main/5-CPU-and-Memory-Usage-Monitor/Stage2-Python-Unified"
+Documentation = "https://github.com/Merxxotas/Scripts-DevOps-Practice/blob/main/5-CPU-and-Memory-Usage-Monitor/Stage2-Python-Unified/README.md"
+Repository = "https://github.com/Merxxotas/Scripts-DevOps-Practice.git"
+Issues = "https://github.com/Merxxotas/Scripts-DevOps-Practice/issues"
 
 [build-system]
 requires = ["hatchling"]
@@ -60,7 +61,7 @@ packages = ["src/system_monitor"]
 # Black configuration
 [tool.black]
 line-length = 100
-target-version = ['py39', 'py310', 'py311', 'py312']
+target-version = ['py310', 'py311', 'py312']
 include = '\.pyi?$'
 extend-exclude = '''
 /(
@@ -78,8 +79,10 @@ extend-exclude = '''
 
 # Ruff configuration
 [tool.ruff]
-target-version = "py39"
+target-version = "py310"
 line-length = 100
+
+[tool.ruff.lint]
 select = [
     "E",   # pycodestyle errors
     "F",   # Pyflakes
@@ -92,15 +95,15 @@ select = [
     "SIM", # flake8-simplify
 ]
 ignore = [
-    "E501",  # Line too long (handled by black)
+    "E501",  # Line too long (handled by ruff format)
 ]
 
-[tool.ruff.pydocstyle]
+[tool.ruff.lint.pydocstyle]
 convention = "google"
 
 # MyPy configuration
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 strict = true
 warn_return_any = true
 warn_unused_configs = true
@@ -130,6 +133,7 @@ addopts = [
     "--cov-report=term-missing",
     "--cov-report=html",
     "--cov-report=xml",
+    "--cov-fail-under=80",
 ]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",

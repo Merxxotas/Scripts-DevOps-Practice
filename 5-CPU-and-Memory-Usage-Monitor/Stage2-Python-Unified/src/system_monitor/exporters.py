@@ -9,6 +9,7 @@ import csv
 import json
 import sys
 from abc import ABC, abstractmethod
+from io import StringIO
 from pathlib import Path
 from typing import TextIO
 
@@ -54,6 +55,20 @@ class JSONExporter(BaseExporter):
         with open(path, "w", encoding="utf-8") as f:
             self.export(snapshot, f)
 
+    def append_to_array_file(
+        self, snapshot: SystemSnapshot, path: Path, reset: bool = False
+    ) -> None:
+        """Append snapshot to a JSON array file while keeping valid JSON on disk."""
+        payload = json.dumps(snapshot.to_dict(), indent=2).encode("utf-8")
+        if not reset and path.exists() and path.stat().st_size > 0:
+            raw = path.read_bytes().rstrip()
+            if raw.endswith(b"]"):
+                prefix = raw[:-1].rstrip()
+                sep = b"\n" if prefix.endswith(b"[") else b",\n"
+                path.write_bytes(prefix + sep + payload + b"\n]\n")
+                return
+        path.write_bytes(b"[\n" + payload + b"\n]\n")
+
 
 class CSVExporter(BaseExporter):
     """Export system data as CSV."""
@@ -90,7 +105,7 @@ class CSVExporter(BaseExporter):
                 "system",
                 "system",
                 "",
-                snapshot.cpu_percent or "",
+                "" if snapshot.cpu_percent is None else snapshot.cpu_percent,
                 "",
                 "",
                 "",
@@ -106,7 +121,7 @@ class CSVExporter(BaseExporter):
                 "system",
                 "",
                 "",
-                snapshot.memory_percent or "",
+                "" if snapshot.memory_percent is None else snapshot.memory_percent,
                 "",
                 "",
                 "",
@@ -158,14 +173,20 @@ class CSVExporter(BaseExporter):
 
         # Aggregated totals
         for proc in snapshot.aggregated_totals:
-            writer.writerow(
-                [timestamp, os_name, "aggregate", proc.name, "", "", proc.ram_mb, "", "", "", ""]
-            )
+            row = [timestamp, os_name, "aggregate", proc.name, "", "", proc.ram_mb, proc.instances]
+            writer.writerow([*row, "", "", ""])
 
-    def export_to_file(self, snapshot: SystemSnapshot, path: Path) -> None:
+    def export_to_file(self, snapshot: SystemSnapshot, path: Path, append: bool = False) -> None:
         """Export snapshot as CSV to file."""
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            self.export(snapshot, f)
+        if append and path.exists() and path.stat().st_size > 0:
+            buf = StringIO()
+            self.export(snapshot, buf)
+            _, _, body = buf.getvalue().partition("\n")
+            with open(path, "a", newline="", encoding="utf-8") as f:
+                f.write(body)
+        else:
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                self.export(snapshot, f)
 
 
 class DisplayExporter(BaseExporter):
@@ -204,7 +225,7 @@ class DisplayExporter(BaseExporter):
                 kernel32 = ctypes.windll.kernel32
                 kernel32.SetConsoleMode(kernel32.GetStdHandle(-11), 7)
                 self.use_color = use_color
-            except Exception:
+            except (AttributeError, OSError):
                 self.use_color = False
 
     def _color(self, color_code: str) -> str:
