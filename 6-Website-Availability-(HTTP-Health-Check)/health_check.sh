@@ -47,6 +47,15 @@ log() { if [[ "$OUTPUT_MODE" == "human" ]]; then printf '%b\n' "$*"; fi; }
 err() { printf '%b\n' "${C_RED}$*${C_RESET}" >&2; }
 vlog() { if [[ "$OUTPUT_MODE" == "human" ]] && $VERBOSE; then printf '%b\n' "${C_DIM}$*${C_RESET}"; fi; }
 
+json_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"; s="${s//$'\n'/\\n}"; s="${s//$'\r'/\\r}"; s="${s//$'\t'/\\t}"
+    printf '%s' "$s"
+}
+
+csv_escape() { printf '"%s"' "${1//\"/\"\"}"; }
+
 usage() {
     cat <<'EOF'
 Usage: health_check.sh [options]
@@ -142,31 +151,32 @@ validate() {
 }
 
 # ---------------------------------------------------------------------------
-# Host extraction (for SSL check)
+# Host/port extraction (for SSL check)
 # ---------------------------------------------------------------------------
-extract_host() {
-    printf '%s' "$URL" | sed -E 's#^https?://([^/:]+).*#\1#'
+extract_host_port() {
+    local rest="${URL#http://}" host port="443"
+    rest="${rest#https://}"; rest="${rest%%/*}"; rest="${rest%%\?*}"
+    rest="${rest%%#*}"; rest="${rest##*@}"
+    if [[ "$rest" =~ ^(\[[^]]+\]):([0-9]+)$ || "$rest" =~ ^([^:]+):([0-9]+)$ ]]; then
+        host="${BASH_REMATCH[1]}"; port="${BASH_REMATCH[2]}"
+    elif [[ "$rest" =~ ^(\[[^]]+\])$ ]]; then host="${BASH_REMATCH[1]}"
+    else host="$rest"; fi
+    printf '%s|%s' "$host" "$port"
 }
 
 # ---------------------------------------------------------------------------
 # SSL expiry (best-effort)
 # ---------------------------------------------------------------------------
 ssl_expiry() {
-    local host expiry
-    host="$(extract_host)"
+    local hp host port sni expiry=""
+    hp="$(extract_host_port)"; IFS='|' read -r host port <<<"$hp"
+    sni="${host#[}"; sni="${sni%]}"
     if command -v openssl >/dev/null 2>&1; then
-        expiry="$( (printf '' | openssl s_client -servername "$host" \
-            -connect "${host}:443" 2>/dev/null) \
-            | openssl x509 -noout -enddate 2>/dev/null \
-            | sed 's/^notAfter=//' )" || expiry=""
-    else
-        expiry=""
+        expiry="$( (printf '' | openssl s_client -servername "$sni" \
+            -connect "${host}:${port}" 2>/dev/null) | openssl x509 -noout \
+            -enddate 2>/dev/null | sed 's/^notAfter=//' )" || expiry=""
     fi
-    if [[ -z "$expiry" ]]; then
-        printf 'unavailable'
-    else
-        printf '%s' "$expiry"
-    fi
+    printf '%s' "${expiry:-unavailable}"
 }
 
 # ---------------------------------------------------------------------------
@@ -199,10 +209,10 @@ main() {
 
     if $DRY_RUN; then
         if [[ "$OUTPUT_MODE" == "json" ]]; then
-            printf '{\n  "url": "%s",\n  "expected_code": %s,\n  "status_code": null,\n  "healthy": null,\n  "response_time_seconds": null,\n  "size_bytes": null,\n  "ssl_expiry": null,\n  "outcome": "dry-run"\n}\n' "$URL" "$EXPECTED_CODE"
+            printf '{\n  "url": "%s",\n  "expected_code": %s,\n  "status_code": null,\n  "healthy": null,\n  "response_time_seconds": null,\n  "size_bytes": null,\n  "ssl_expiry": null,\n  "outcome": "dry-run"\n}\n' "$(json_escape "$URL")" "$EXPECTED_CODE"
         elif [[ "$OUTPUT_MODE" == "csv" ]]; then
             printf 'url,expected_code,status_code,healthy,response_time_seconds,size_bytes,ssl_expiry,outcome\n'
-            printf '"%s",%s,,,,,,"dry-run"\n' "$URL" "$EXPECTED_CODE"
+            printf '%s,%s,,,,,,"dry-run"\n' "$(csv_escape "$URL")" "$EXPECTED_CODE"
         else
             log ""
             log "${C_GREEN}Dry run - no request made.${C_RESET}"
@@ -254,8 +264,8 @@ main() {
     log "  ${C_DIM}Time:${C_RESET}     ${C_CYAN}${resp_time}s${C_RESET}"
     log "  ${C_DIM}Size:${C_RESET}     ${C_CYAN}${size} bytes${C_RESET}"
 
+    local expiry=""
     if $SSL_CHECK && [[ "$URL" == https* ]]; then
-        local expiry
         expiry="$(ssl_expiry)"
         log "  ${C_DIM}SSL expiry:${C_RESET} ${C_MAGENTA}${expiry}${C_RESET}"
     fi
@@ -268,27 +278,22 @@ main() {
         log "${C_RED}Unhealthy.${C_RESET}"
     fi
 
-    # SSL expiry value for structured output
-    local ssl_val="null"
-    if $SSL_CHECK && [[ "$URL" == https* ]]; then
-        ssl_val="\"$(ssl_expiry)\""
-    fi
+    local status_json="null" ssl_val="null"
+    [[ "$http_code" =~ ^[0-9]+$ ]] && (( 10#$http_code > 0 )) && status_json="$((10#$http_code))"
+    [[ -n "$expiry" ]] && ssl_val="\"$(json_escape "$expiry")\""
 
     if [[ "$OUTPUT_MODE" == "json" ]]; then
         printf '{\n  "url": "%s",\n  "expected_code": %s,\n  "status_code": %s,\n  "healthy": %s,\n  "response_time_seconds": %s,\n  "size_bytes": %s,\n  "ssl_expiry": %s,\n  "outcome": "%s"\n}\n' \
-            "$URL" "$EXPECTED_CODE" "$http_code" \
+            "$(json_escape "$URL")" "$EXPECTED_CODE" "$status_json" \
             "$([[ "$outcome" == "healthy" ]] && echo true || echo false)" \
-            "$resp_time" "$size" "$ssl_val" "$outcome"
+            "$resp_time" "$size" "$ssl_val" "$(json_escape "$outcome")"
     elif [[ "$OUTPUT_MODE" == "csv" ]]; then
         printf 'url,expected_code,status_code,healthy,response_time_seconds,size_bytes,ssl_expiry,outcome\n'
         local healthy_csv
         healthy_csv="$([[ "$outcome" == "healthy" ]] && echo true || echo false)"
-        local ssl_csv=""
-        if $SSL_CHECK && [[ "$URL" == https* ]]; then
-            ssl_csv="$(ssl_expiry)"
-        fi
-        printf '"%s",%s,%s,%s,%s,%s,"%s","%s"\n' \
-            "$URL" "$EXPECTED_CODE" "$http_code" "$healthy_csv" "$resp_time" "$size" "$ssl_csv" "$outcome"
+        printf '%s,%s,%s,%s,%s,%s,%s,%s\n' \
+            "$(csv_escape "$URL")" "$EXPECTED_CODE" "$http_code" "$healthy_csv" \
+            "$resp_time" "$size" "$(csv_escape "$expiry")" "$(csv_escape "$outcome")"
     fi
 
     write_audit "$http_code" "$resp_time" "$size" "$outcome"

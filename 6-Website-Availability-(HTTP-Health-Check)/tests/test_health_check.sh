@@ -45,6 +45,7 @@ cat > "$FAKE_BIN/openssl" <<'EOF'
 #!/bin/bash
 # s_client path: just succeed
 if [[ "$*" == *"s_client"* ]]; then
+    printf '%s\n' "$*" >> "$TEST_SANDBOX/openssl_calls"
     exit 0
 fi
 # x509 path: print notAfter
@@ -60,7 +61,7 @@ export TEST_SANDBOX
 export PATH="$FAKE_BIN:$PATH"
 
 setup() {
-    rm -f "$TEST_SANDBOX"/curl_response "$TEST_SANDBOX"/curl_exit "$TEST_SANDBOX"/stdout.txt "$TEST_SANDBOX"/stderr.txt
+    rm -f "$TEST_SANDBOX"/curl_response "$TEST_SANDBOX"/curl_exit "$TEST_SANDBOX"/stdout.txt "$TEST_SANDBOX"/stderr.txt "$TEST_SANDBOX"/openssl_calls
 }
 
 run_hc() {
@@ -272,6 +273,24 @@ assert_contains "$LAST_STDOUT" 'healthy' "Test 25c: csv outcome"
 setup
 run_hc --json --csv
 assert_equals 1 "$LAST_EXIT_CODE" "Test 26: mutual exclusion exits 1"
+
+# Test 27-28: connection fail valid JSON, custom port ssl_expiry once, JSON/CSV escaping
+setup; printf '000|0.000|0' > "$TEST_SANDBOX/curl_response"; printf '7' > "$TEST_SANDBOX/curl_exit"
+run_hc --json
+assert_equals 2 "$LAST_EXIT_CODE" "Test 27a: connection failure JSON exits 2"
+assert_equals "yes" "$(printf '%s' "$LAST_STDOUT" | python3 -m json.tool >/dev/null 2>&1 && echo yes || echo no)" "Test 27b: connection failure valid JSON"
+
+special_url='https://example.com:8443/app?q="1"&ok=true'
+for m in json csv; do
+    setup; printf '200|0.100|512' > "$TEST_SANDBOX/curl_response"
+    run_hc -u "$special_url" --ssl-check "--$m"
+    assert_equals 0 "$LAST_EXIT_CODE" "Test 28 ($m): exits 0"
+    assert_equals "1" "$(wc -l < "$TEST_SANDBOX/openssl_calls" | tr -d ' ')" "Test 28 ($m): 1 call"
+    assert_contains "$(cat "$TEST_SANDBOX/openssl_calls")" ":8443" "Test 28 ($m): port 8443"
+    if [[ "$m" == json ]]; then out="$(printf '%s' "$LAST_STDOUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])' 2>/dev/null)"
+    else out="$(printf '%s' "$LAST_STDOUT" | python3 -c 'import csv,sys; print(list(csv.reader(sys.stdin))[1][0])' 2>/dev/null)"; fi
+    assert_equals "$special_url" "$out" "Test 28 ($m): round-trips URL"
+done
 
 # ---------- summary ----------
 echo ""

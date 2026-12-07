@@ -14,7 +14,7 @@ $script:LastStderr = ""
 $script:LastExitCode = 0
 
 function Invoke-Monitor {
-    param([string[]]$ScriptArgs, [string]$MockPods = "", [string]$MockDeleteExit = "")
+    param([string[]]$ScriptArgs, [string]$MockPods = $null, [string]$MockDeleteExit = "")
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = "pwsh"
     if (-not (Get-Command pwsh -ErrorAction SilentlyContinue)) {
@@ -24,7 +24,7 @@ function Invoke-Monitor {
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $psi.UseShellExecute = $false
-    if ($MockPods -ne "") {
+    if ($PSBoundParameters.ContainsKey("MockPods")) {
         $psi.EnvironmentVariables["K8S_MONITOR_MOCK_PODS"] = $MockPods
     } else {
         $psi.EnvironmentVariables.Remove("K8S_MONITOR_MOCK_PODS") | Out-Null
@@ -171,6 +171,27 @@ Assert-Match $script:LastStdout "Querying pods" "Test 16b: verbose diagnostic"
 $mockPods = "pod-a|Running|5,"
 Invoke-Monitor -ScriptArgs @("-Namespace", "kube-system", "-LabelSelector", "app=api", "-RestartThreshold", "2") -MockPods $mockPods -MockDeleteExit "0"
 Assert-Equal 0 $script:LastExitCode "Test 17: custom flags exit 0"
+
+# Test 18: kubectl get pods failure fails closed with exit 2 (no bogus no-pods)
+$kDir = Join-Path $TestSandbox "kube18"; New-Item -ItemType Directory -Path $kDir -Force | Out-Null
+if ($env:OS -like "*Windows*" -or $IsWindows) {
+    "@echo off`r`necho Error from server (Forbidden) 1>&2`r`nexit /b 1`r`n" | Set-Content (Join-Path $kDir "kubectl.cmd")
+} else {
+    "#!/bin/sh`necho 'Error from server (Forbidden)' >&2`nexit 1`n" | Set-Content (Join-Path $kDir "kubectl"); & chmod +x (Join-Path $kDir "kubectl")
+}
+$oldP18 = $env:PATH; $env:PATH = "$kDir$([IO.Path]::PathSeparator)$oldP18"
+try {
+    Invoke-Monitor -ScriptArgs @("-Json")
+    Assert-Equal 2 $script:LastExitCode "Test 18a: kubectl fail exits 2"; Assert-Match $script:LastStderr "Forbidden" "Test 18b: stderr surfaced"
+    Assert-Equal $false ($script:LastStdout -like "*no-pods*") "Test 18c: no bogus no-pods"
+} finally { $env:PATH = $oldP18 }
+
+# Test 19: -Json emits clean output with no leading blank line
+Invoke-Monitor -ScriptArgs @("-Json") -MockPods "pod-a|Running|1,"
+Assert-Equal 0 $script:LastExitCode "Test 19a: -Json exits 0"
+Assert-Equal $true $script:LastStdout.TrimEnd().StartsWith("{") "Test 19b: no leading blank line"
+$p19 = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+Assert-Equal "success" $p19.outcome "Test 19c: -Json parses cleanly"
 
 # ---------- summary ----------
 Write-Host ""

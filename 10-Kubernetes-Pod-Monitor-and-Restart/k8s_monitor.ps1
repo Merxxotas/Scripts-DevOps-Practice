@@ -99,7 +99,7 @@ if ($RestartThreshold -lt 0) {
     Write-Err "Invalid restart threshold: must be a non-negative integer"
     exit 1
 }
-if (-not (Get-Command kubectl -ErrorAction SilentlyContinue) -and -not $env:K8S_MONITOR_MOCK_PODS) {
+if (-not (Get-Command kubectl -ErrorAction SilentlyContinue) -and -not (Test-Path Env:K8S_MONITOR_MOCK_PODS)) {
     Write-Err "kubectl not found on PATH"
     exit 1
 }
@@ -125,13 +125,22 @@ if ($humanMode) {
 Write-VerboseLog "Querying pods..."
 
 $raw = ""
-if ($env:K8S_MONITOR_MOCK_PODS) {
+if (Test-Path Env:K8S_MONITOR_MOCK_PODS) {
     $raw = $env:K8S_MONITOR_MOCK_PODS
 } else {
     try {
-        $raw = (kubectl get pods -n $Namespace -l $LabelSelector -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{range .status.containerStatuses[*]}{.restartCount}{","}{end}{"\n"}{end}' 2>$null)
+        $raw = ((& kubectl get pods -n $Namespace -l $LabelSelector -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.status.phase}{"|"}{range .status.containerStatuses[*]}{.restartCount}{","}{end}{"\n"}{end}') -join "`n")
+        if ($LASTEXITCODE -ne 0) {
+            [Console]::Error.WriteLine("Error: kubectl get pods failed (exit $LASTEXITCODE).")
+            if ($AuditLog) {
+                $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+                "$ts namespace=$Namespace label=$LabelSelector threshold=$RestartThreshold pods=0 deleted=0 outcome=error" | Out-File -FilePath $AuditLog -Append -Encoding utf8 -ErrorAction SilentlyContinue
+            }
+            exit 2
+        }
     } catch {
-        $raw = ""
+        [Console]::Error.WriteLine("Error: kubectl get pods failed: $($_.Exception.Message)")
+        exit 2
     }
 }
 Write-VerboseLog "raw: $raw"
@@ -161,7 +170,7 @@ foreach ($line in ($raw -split "`n")) {
 
 $podCount = $names.Count
 
-Write-Host ""
+if ($humanMode) { Write-Host "" }
 if ($podCount -eq 0) {
     if ($humanMode) { Write-Host "$($CYellow)No pods found matching criteria.$($CReset)" }
     if ($outputMode -eq "json") {

@@ -178,6 +178,27 @@ if ($script:LastExitCode -ne 0) {
     Write-Host "[FAIL] Test 22: mutual exclusion should fail" -ForegroundColor Red; $script:FailedCount++
 }
 
+# Test 23: -Json parses cleanly on FAIL and custom URL port/escaping
+Invoke-Hc -ScriptArgs @("-Url", "https://example.com:8443/app?a=1&b=2", "-Json") -MockResponse "FAIL"
+Assert-Equal 2 $script:LastExitCode "Test 23a: connection failure -Json exits 2"
+$p23 = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+Assert-Equal $null $p23.status_code "Test 23b: FAIL emits null status_code"
+Assert-Equal "https://example.com:8443/app?a=1&b=2" $p23.url "Test 23c: -Json round-trips URL"
+$sslDir = Join-Path $TestSandbox "ssl23"; New-Item -ItemType Directory -Path $sslDir -Force | Out-Null
+$sslLog = Join-Path $TestSandbox "ssl23.txt"
+if ($env:OS -like "*Windows*" -or $IsWindows) {
+    "@echo off`r`necho %* >> `"$sslLog`"`r`necho notAfter=Dec 31 23:59:59 2030 GMT`r`n" | Set-Content (Join-Path $sslDir "openssl.cmd")
+} else {
+    "#!/bin/sh`nprintf '%s\n' `"`$*`" >> `"$sslLog`"`nprintf 'notAfter=Dec 31 23:59:59 2030 GMT\n'`n" | Set-Content (Join-Path $sslDir "openssl")
+    & chmod +x (Join-Path $sslDir "openssl")
+}
+$oldP = $env:PATH; $env:PATH = "$sslDir$([IO.Path]::PathSeparator)$oldP"
+try {
+    Invoke-Hc -ScriptArgs @("-Url", "https://example.com:8443/app", "-SslCheck", "-Json") -MockResponse "200|0.100|512"
+    $calls = @(Get-Content $sslLog -EA SilentlyContinue | Where-Object { $_ -like "*s_client*" })
+    Assert-Equal 1 $calls.Count "Test 23d: ssl invokes s_client once"; Assert-Match ($calls -join "`n") ":8443" "Test 23e: uses port 8443"
+} finally { $env:PATH = $oldP }
+
 # ---------- summary ----------
 Write-Host ""
 Write-Host "========================================"

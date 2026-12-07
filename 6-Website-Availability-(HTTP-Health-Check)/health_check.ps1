@@ -46,6 +46,30 @@ function Write-VerboseLog {
     if ($Verbose) { Write-Host "$CDim$Message$CReset" }
 }
 
+function ConvertTo-CsvField([string]$Value) { '"' + ($Value -replace '"', '""') + '"' }
+
+function Write-HealthJson {
+    param($StatusCode, $Healthy, $RespTime, $Size, $SslExpiry, [string]$Outcome)
+    [PSCustomObject]@{
+        url = $Url; expected_code = $ExpectedCode; status_code = $StatusCode
+        healthy = $Healthy; response_time_seconds = $RespTime; size_bytes = $Size
+        ssl_expiry = $SslExpiry; outcome = $Outcome
+    } | ConvertTo-Json -Depth 3 | Write-Host
+}
+
+function Get-SslExpiry([string]$TargetUrl) {
+    $expiry = "unavailable"
+    if (Get-Command openssl -ErrorAction SilentlyContinue) {
+        try {
+            $u = [uri]$TargetUrl; $p = if ($u.Port -gt 0) { $u.Port } else { 443 }
+            $endLine = ("" | openssl s_client -servername $u.Host `
+                -connect "$($u.Host):$p" 2>$null) 2>$null | openssl x509 -noout -enddate 2>$null
+            if ($endLine -match 'notAfter=(.+)') { $expiry = $Matches[1].Trim() }
+        } catch { $expiry = "unavailable" }
+    }
+    return $expiry
+}
+
 function Show-Usage {
     @"
 Usage: health_check.ps1 [options]
@@ -123,22 +147,10 @@ if ($DryRun) {
         Write-Host ""
         Write-Host "$($CGreen)Dry run - no request made.$($CReset)"
     } elseif ($outputMode -eq "json") {
-        $sslVal = "null"
-        $jsonLines = @()
-        $jsonLines += "{"
-        $jsonLines += "  `"url`": `"$Url`","
-        $jsonLines += "  `"expected_code`": $ExpectedCode,"
-        $jsonLines += "  `"status_code`": null,"
-        $jsonLines += "  `"healthy`": null,"
-        $jsonLines += "  `"response_time_seconds`": null,"
-        $jsonLines += "  `"size_bytes`": null,"
-        $jsonLines += "  `"ssl_expiry`": $sslVal,"
-        $jsonLines += "  `"outcome`": `"dry-run`""
-        $jsonLines += "}"
-        foreach ($jl in $jsonLines) { Write-Host $jl }
+        Write-HealthJson $null $null $null $null $null "dry-run"
     } elseif ($outputMode -eq "csv") {
         Write-Host "url,expected_code,status_code,healthy,response_time_seconds,size_bytes,ssl_expiry,outcome"
-        Write-Host "`"$Url`",$ExpectedCode,,,,,,""dry-run"""
+        Write-Host "$(ConvertTo-CsvField -Value $Url),$ExpectedCode,,,,,,`"dry-run`""
     }
     if ($AuditLog) {
         $ts = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
@@ -210,6 +222,11 @@ if ($connFailed -or $httpCode -eq 0) {
     $exitCode = 2
 }
 
+$sslExpiry = $null
+if ($SslCheck -and $Url -match '^https') {
+    $sslExpiry = Get-SslExpiry -TargetUrl $Url
+}
+
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
@@ -227,20 +244,8 @@ if ($humanMode) {
     Write-Host ("  {0}Time:{1}     {2}{3}s{4}" -f $CDim, $CReset, $CCyan, $respTime, $CReset)
     Write-Host ("  {0}Size:{1}     {2}{3} bytes{4}" -f $CDim, $CReset, $CCyan, $size, $CReset)
 
-    if ($SslCheck -and $Url -match '^https') {
-        $expiry = "unavailable"
-        if (Get-Command openssl -ErrorAction SilentlyContinue) {
-            try {
-                $hostName = ([uri]$Url).Host
-                $endLine = ("" | openssl s_client -servername $hostName -connect "${hostName}:443" 2>$null) 2>$null | openssl x509 -noout -enddate 2>$null
-                if ($endLine -match 'notAfter=(.+)') {
-                    $expiry = $Matches[1].Trim()
-                }
-            } catch {
-                $expiry = "unavailable"
-            }
-        }
-        Write-Host ("  {0}SSL expiry:{1} {2}{3}{4}" -f $CDim, $CReset, $CMagenta, $expiry, $CReset)
+    if ($null -ne $sslExpiry) {
+        Write-Host ("  {0}SSL expiry:{1} {2}{3}{4}" -f $CDim, $CReset, $CMagenta, $sslExpiry, $CReset)
     }
 
     Write-Host ""
@@ -250,48 +255,15 @@ if ($humanMode) {
         Write-Host "$($CRed)Unhealthy.$($CReset)"
     }
 } elseif ($outputMode -eq "json") {
-    $sslVal = "null"
-    if ($SslCheck -and $Url -match '^https') {
-        $expiry = "unavailable"
-        if (Get-Command openssl -ErrorAction SilentlyContinue) {
-            try {
-                $hostName = ([uri]$Url).Host
-                $endLine = ("" | openssl s_client -servername $hostName -connect "${hostName}:443" 2>$null) 2>$null | openssl x509 -noout -enddate 2>$null
-                if ($endLine -match 'notAfter=(.+)') { $expiry = $Matches[1].Trim() }
-            } catch { $expiry = "unavailable" }
-        }
-        $sslVal = "`"$expiry`""
-    }
-    $healthyJson = if ($outcome -eq "healthy") { "true" } else { "false" }
-    $statusJson = if ($httpCode -eq 0) { "null" } else { $httpCode }
-    $jsonLines = @()
-    $jsonLines += "{"
-    $jsonLines += "  `"url`": `"$Url`","
-    $jsonLines += "  `"expected_code`": $ExpectedCode,"
-    $jsonLines += "  `"status_code`": $statusJson,"
-    $jsonLines += "  `"healthy`": $healthyJson,"
-    $jsonLines += "  `"response_time_seconds`": $respTime,"
-    $jsonLines += "  `"size_bytes`": $size,"
-    $jsonLines += "  `"ssl_expiry`": $sslVal,"
-    $jsonLines += "  `"outcome`": `"$outcome`""
-    $jsonLines += "}"
-    foreach ($jl in $jsonLines) { Write-Host $jl }
+    $statusJson = if ($httpCode -eq 0) { $null } else { $httpCode }
+    Write-HealthJson $statusJson ($outcome -eq "healthy") `
+        ([double]$respTime) ([long]$size) $sslExpiry $outcome
 } elseif ($outputMode -eq "csv") {
-    $sslCsv = ""
-    if ($SslCheck -and $Url -match '^https') {
-        $expiry = "unavailable"
-        if (Get-Command openssl -ErrorAction SilentlyContinue) {
-            try {
-                $hostName = ([uri]$Url).Host
-                $endLine = ("" | openssl s_client -servername $hostName -connect "${hostName}:443" 2>$null) 2>$null | openssl x509 -noout -enddate 2>$null
-                if ($endLine -match 'notAfter=(.+)') { $expiry = $Matches[1].Trim() }
-            } catch { $expiry = "unavailable" }
-        }
-        $sslCsv = $expiry
-    }
+    $sslCsv = if ($null -ne $sslExpiry) { $sslExpiry } else { "" }
     $healthyCsv = if ($outcome -eq "healthy") { "true" } else { "false" }
     Write-Host "url,expected_code,status_code,healthy,response_time_seconds,size_bytes,ssl_expiry,outcome"
-    Write-Host "`"$Url`",$ExpectedCode,$httpCode,$healthyCsv,$respTime,$size,`"$sslCsv`",$outcome"
+    Write-Host ("$(ConvertTo-CsvField $Url),$ExpectedCode,$httpCode,$healthyCsv," +
+        "$respTime,$size,$(ConvertTo-CsvField $sslCsv),$outcome")
 }
 
 # ---------------------------------------------------------------------------

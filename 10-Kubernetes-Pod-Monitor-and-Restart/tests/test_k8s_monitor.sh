@@ -27,6 +27,7 @@ LAST_EXIT_CODE=0
 cat > "$FAKE_BIN/kubectl" <<'EOF'
 #!/bin/bash
 if [[ "$1" == "get" && "$2" == "pods" ]]; then
+    if [[ -f "$TEST_SANDBOX/kubectl_get_fail" ]]; then echo "Error from server (Forbidden): pods is forbidden" >&2; exit 1; fi
     if [[ -f "$TEST_SANDBOX/kubectl_pods" ]]; then
         cat "$TEST_SANDBOX/kubectl_pods"
     fi
@@ -52,7 +53,7 @@ export PATH="$FAKE_BIN:$PATH"
 setup() {
     rm -f "$TEST_SANDBOX"/kubectl_pods "$TEST_SANDBOX"/kubectl_deleted \
           "$TEST_SANDBOX"/kubectl_delete_fail "$TEST_SANDBOX"/kubectl_delete_args \
-          "$TEST_SANDBOX"/stdout.txt "$TEST_SANDBOX"/stderr.txt
+          "$TEST_SANDBOX"/kubectl_get_fail "$TEST_SANDBOX"/stdout.txt "$TEST_SANDBOX"/stderr.txt
 }
 
 run_k8s() {
@@ -61,6 +62,7 @@ run_k8s() {
     local exit_code=0
     "$K8S_SCRIPT" "$@" >"$stdout_file" 2>"$stderr_file" || exit_code=$?
     LAST_STDOUT="$(cat "$stdout_file" 2>/dev/null || true)"
+    LAST_STDERR="$(cat "$stderr_file" 2>/dev/null || true)"
     LAST_EXIT_CODE="$exit_code"
 }
 
@@ -434,6 +436,12 @@ if [[ "$lab3_rc" == 0 ]]; then
         "$(cat "$TEST_SANDBOX/stderr.txt")" "Test 30c: rejected path diagnostic"
     assert_equals "" "$(ls -A "$lab3_tmp:colon")" "Test 30d: rejected path cleaned"
 fi
+
+# Test 31: kubectl get pods failure fails closed with exit 2 (never reports no-pods)
+setup; touch "$TEST_SANDBOX/kubectl_get_fail"; run_k8s --json
+assert_equals 2 "$LAST_EXIT_CODE" "Test 31a: kubectl get failure exits 2 in --json"
+assert_contains "$LAST_STDERR" "Forbidden" "Test 31b: kubectl stderr surfaced"
+assert_equals "no" "$([[ "$LAST_STDOUT" == *no-pods* ]] && echo yes || echo no)" "Test 31c: no bogus no-pods emitted"
 
 # ---------- summary ----------
 echo ""
