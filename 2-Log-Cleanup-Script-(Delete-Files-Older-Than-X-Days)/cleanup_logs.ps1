@@ -91,6 +91,9 @@ $Script:FailedCount = 0
 $Script:TotalReclaimedBytes = [long]0
 $Script:DeletedPaths = @()
 $Script:DeletedSizes = @()
+$Script:AuditWriteWarned = $false
+$Script:IsVerbose = ($VerbosePreference -in @('Continue', 'Inquire')) -or `
+    ($PSBoundParameters.ContainsKey('Verbose') -and [bool]$PSBoundParameters['Verbose'])
 $Script:OutputMode = "human"
 if ($Json -and $Csv) {
     Write-Host "$($Colors.Red)Error: Cannot use -Json and -Csv together.$($Colors.Reset)"
@@ -113,11 +116,24 @@ function Write-AuditLog {
         try {
             $LogParent = [System.IO.Path]::GetDirectoryName($LogFile)
             if (-not [string]::IsNullOrEmpty($LogParent) -and -not (Test-Path -LiteralPath $LogParent)) {
-                New-Item -ItemType Directory -Path $LogParent -Force | Out-Null
+                New-Item -ItemType Directory -Path $LogParent -Force -ErrorAction Stop | Out-Null
             }
-            Add-Content -LiteralPath $LogFile -Value $LogEntry -ErrorAction SilentlyContinue
-        } catch { Write-Verbose "Audit write failed: $_" }
+            Add-Content -LiteralPath $LogFile -Value $LogEntry -ErrorAction Stop
+        } catch {
+            if (-not $Script:AuditWriteWarned) {
+                $Script:AuditWriteWarned = $true
+                $msg = "Warning: Failed to write audit log '$LogFile': $($_.Exception.Message)"
+                [Console]::Error.WriteLine($msg)
+            }
+        }
     }
+}
+
+# Escapes and quotes a value as a CSV field (RFC 4180)
+function ConvertTo-CsvField {
+    param([string]$Value)
+
+    return '"' + ($Value -replace '"', '""') + '"'
 }
 
 # Formats byte integers into human-readable strings
@@ -342,11 +358,17 @@ function Invoke-LogCleanup {
                         $Script:FailedCount++
                     }
                 }
-            } elseif ($PSBoundParameters.ContainsKey('Verbose') -and $Verbose -and $humanMode) {
-                Write-Host "$($Colors.Cyan)[SKIP - SIZE]$($Colors.Reset) $($File.FullName) is below minimum size threshold"
+            } elseif ($Script:IsVerbose -and $humanMode) {
+                Write-Host (
+                    "$($Colors.Cyan)[SKIP - SIZE]$($Colors.Reset) " +
+                    "$($File.FullName) is below minimum size threshold"
+                )
             }
-        } elseif ($PSBoundParameters.ContainsKey('Verbose') -and $Verbose -and $humanMode) {
-            Write-Host "$($Colors.Cyan)[SKIP - AGE]$($Colors.Reset) $($File.FullName) is within retention period"
+        } elseif ($Script:IsVerbose -and $humanMode) {
+            Write-Host (
+                "$($Colors.Cyan)[SKIP - AGE]$($Colors.Reset) " +
+                "$($File.FullName) is within retention period"
+            )
         }
     }
 
@@ -364,25 +386,32 @@ function Invoke-LogCleanup {
         Write-Host "$($Colors.Blue)$($Colors.Bold)============================================================$($Colors.Reset)"
     }
     if ($Script:OutputMode -eq "json") {
-        $filesJson = @()
-        for ($i = 0; $i -lt $Script:DeletedPaths.Count; $i++) {
-            $filesJson += "{`"path`": `"$($Script:DeletedPaths[$i])`", `"size_bytes`": $($Script:DeletedSizes[$i])}"
+        $filesList = @(
+            for ($i = 0; $i -lt $Script:DeletedPaths.Count; $i++) {
+                [PSCustomObject]@{
+                    path       = $Script:DeletedPaths[$i]
+                    size_bytes = $Script:DeletedSizes[$i]
+                }
+            }
+        )
+        $outcome = if ($DryRun) { "dry-run" }
+                   elseif ($Script:FailedCount -gt 0) { "failed" }
+                   else { "success" }
+        $payload = [PSCustomObject]@{
+            scanned         = $Script:TotalScanned
+            eligible        = $Script:EligibleCount
+            deleted         = $Script:DeletedCount
+            failed          = $Script:FailedCount
+            reclaimed_bytes = $Script:TotalReclaimedBytes
+            outcome         = $outcome
+            files           = [object[]]$filesList
         }
-        $filesStr = $filesJson -join ", "
-        $outcome = if ($DryRun) { "dry-run" } elseif ($Script:FailedCount -gt 0) { "failed" } else { "success" }
-        Write-Host "{"
-        Write-Host "  `"scanned`": $($Script:TotalScanned),"
-        Write-Host "  `"eligible`": $($Script:EligibleCount),"
-        Write-Host "  `"deleted`": $($Script:DeletedCount),"
-        Write-Host "  `"failed`": $($Script:FailedCount),"
-        Write-Host "  `"reclaimed_bytes`": $($Script:TotalReclaimedBytes),"
-        Write-Host "  `"outcome`": `"$outcome`","
-        Write-Host "  `"files`": [$filesStr]"
-        Write-Host "}"
+        Write-Host ($payload | ConvertTo-Json -Depth 4)
     } elseif ($Script:OutputMode -eq "csv") {
         Write-Host "path,size_bytes"
         for ($i = 0; $i -lt $Script:DeletedPaths.Count; $i++) {
-            Write-Host "`"$($Script:DeletedPaths[$i])`",$($Script:DeletedSizes[$i])"
+            $csvPath = ConvertTo-CsvField -Value $Script:DeletedPaths[$i]
+            Write-Host "$csvPath,$($Script:DeletedSizes[$i])"
         }
     }
 

@@ -355,6 +355,92 @@ exit $LASTEXITCODE
     }
 }
 
+function Test-VerboseSwitch {
+    Enter-TestEnvironment
+    try {
+        $SmallOld = Join-Path $TestSandbox 'small_old.log'
+        $Recent = Join-Path $TestSandbox 'recent.log'
+        Set-Content -LiteralPath $SmallOld -Value 'tiny'
+        Set-Content -LiteralPath $Recent -Value 'new'
+        (Get-Item -LiteralPath $SmallOld).LastWriteTime = (Get-Date).AddDays(-45)
+        (Get-Item -LiteralPath $Recent).LastWriteTime = (Get-Date).AddDays(-1)
+
+        $OutFile = Join-Path $TestSandbox 'verbose_out.txt'
+        $ErrFile = Join-Path $TestSandbox 'verbose_err.txt'
+        $Executable = (Get-Process -Id $PID).Path
+        $Proc = Start-Process -FilePath $Executable -ArgumentList @(
+            '-NoProfile', '-File', "`"$CleanupScript`"", '-LogDirectory', "`"$TestSandbox`"",
+            '-Days', '30', '-MinSizeMB', '1', '-DryRun', '-Verbose'
+        ) -RedirectStandardOutput $OutFile -RedirectStandardError $ErrFile -Wait -PassThru
+        $Out = [System.IO.File]::ReadAllText($OutFile)
+        $ErrText = [System.IO.File]::ReadAllText($ErrFile)
+        $VJson = (& $CleanupScript -LogDirectory $TestSandbox -Days 30 `
+            -DryRun -Verbose -Json 6>&1 | Out-String) | ConvertFrom-Json
+        Assert-Equal 0 $Proc.ExitCode 'Test 7a: -Verbose under StrictMode exits 0'
+        Assert-Equal '' $ErrText 'Test 7b: -Verbose emits no StrictMode errors on stderr'
+        Assert-Equal $true ($Out.Contains('[SKIP - SIZE]') -and $Out.Contains('[SKIP - AGE]')) `
+            'Test 7c: -Verbose emits SKIP - SIZE and SKIP - AGE diagnostics'
+        Assert-Equal 'dry-run' $VJson.outcome 'Test 7d: -Verbose -Json stays valid JSON'
+    } finally {
+        Exit-TestEnvironment
+    }
+}
+
+function Test-JsonAndCsvEscaping {
+    Enter-TestEnvironment
+    try {
+        $EmptyJson = (& $CleanupScript -LogDirectory $TestSandbox -Days 30 `
+            -DryRun -Json 6>&1 | Out-String) | ConvertFrom-Json
+        Assert-Equal 0 @($EmptyJson.files).Count 'Test 8a: empty -Json files is []'
+
+        $IsWinHost = ($env:OS -like '*Windows*' -or $IsWindows)
+        $FileName = if ($IsWinHost) { 'app, log (test).log' } else { 'app, "q"\b.log' }
+        $TargetFile = [System.IO.Path]::Combine($TestSandbox, $FileName)
+        [System.IO.File]::WriteAllText($TargetFile, 'old')
+        [System.IO.File]::SetLastWriteTime($TargetFile, (Get-Date).AddDays(-45))
+
+        $JsonOut = (& $CleanupScript -LogDirectory $TestSandbox -Days 30 `
+            -DryRun -Json 6>&1 | Out-String)
+        $Parsed = $JsonOut | ConvertFrom-Json -ErrorAction Stop
+        Assert-Equal 1 $Parsed.deleted 'Test 8b: -Json parses with special chars'
+        Assert-Equal $TargetFile $Parsed.files[0].path 'Test 8c: -Json preserves file path'
+
+        $CsvOut = (& $CleanupScript -LogDirectory $TestSandbox -Days 30 `
+            -DryRun -Csv 6>&1 | Out-String)
+        $CsvRows = @($CsvOut | ConvertFrom-Csv)
+        Assert-Equal 1 $CsvRows.Count 'Test 8d: -Csv parses one data row'
+        Assert-Equal $TargetFile $CsvRows[0].path 'Test 8e: -Csv preserves file path'
+    } catch {
+        Assert-Equal 'Valid JSON/CSV' $_.ToString() 'Test 8: -Json/-Csv escaping'
+    } finally {
+        Exit-TestEnvironment
+    }
+}
+
+function Test-AuditFailureSurfaced {
+    Enter-TestEnvironment
+    try {
+        $Blocker = Join-Path $TestSandbox 'not_a_dir'
+        [System.IO.File]::WriteAllText($Blocker, 'file')
+        $BadAudit = Join-Path $Blocker 'audit.log'
+        $OutFile = Join-Path $TestSandbox 'aud_out.txt'
+        $ErrFile = Join-Path $TestSandbox 'aud_err.txt'
+        $Executable = (Get-Process -Id $PID).Path
+        $Proc = Start-Process -FilePath $Executable -ArgumentList @(
+            '-NoProfile', '-File', "`"$CleanupScript`"", '-LogDirectory', "`"$TestSandbox`"",
+            '-Days', '30', '-DryRun', '-Json', '-LogFile', "`"$BadAudit`""
+        ) -RedirectStandardOutput $OutFile -RedirectStandardError $ErrFile -Wait -PassThru
+        $ErrText = [System.IO.File]::ReadAllText($ErrFile)
+        $JsonParsed = ([System.IO.File]::ReadAllText($OutFile)) | ConvertFrom-Json
+        Assert-Equal 0 $Proc.ExitCode 'Test 9a: unwritable audit log does not abort dry-run'
+        Assert-Equal $true $ErrText.Contains('Warning: Failed to write audit log') `
+            'Test 9b: audit log failure warns on stderr'
+        Assert-Equal 'dry-run' $JsonParsed.outcome 'Test 9c: stdout JSON remains valid'
+    } finally {
+        Exit-TestEnvironment
+    }
+}
+
 # Execution
 Write-Host "$([char]27)[0;36mStarting PowerShell Log Cleanup Test Suite...$([char]27)[0m"
 Test-MissingDirectory
@@ -372,6 +458,9 @@ Test-Lab2Walkthrough
 Test-Lab3Walkthrough
 Test-IncompleteScan
 Test-IncompleteScan -DryRun
+Test-VerboseSwitch
+Test-JsonAndCsvEscaping
+Test-AuditFailureSurfaced
 
 Write-Host "============================================================"
 Write-Host "Tests Summary: $([char]27)[0;32m$Script:PassedCount Passed$([char]27)[0m, $([char]27)[0;31m$Script:FailedCount Failed$([char]27)[0m"

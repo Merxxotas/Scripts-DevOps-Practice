@@ -28,6 +28,7 @@ VERBOSE=false
 OUTPUT_MODE="human"
 JSON_OUTPUT=false
 CSV_OUTPUT=false
+AUDIT_WRITE_WARNED=false
 
 # Metrics counters
 DELETED_PATHS=()
@@ -76,8 +77,47 @@ log_message() {
     timestamp="$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date +"%Y-%m-%dT%H:%M:%SZ")"
 
     if [[ -n "$LOG_FILE" ]]; then
-        printf "%s [%s] %s\n" "$timestamp" "$level" "$message" >> "$LOG_FILE" 2>/dev/null || true
+        if ! { printf "%s [%s] %s\n" "$timestamp" "$level" "$message" >> "$LOG_FILE"; } 2>/dev/null
+        then
+            if [[ "$AUDIT_WRITE_WARNED" != true ]]; then
+                AUDIT_WRITE_WARNED=true
+                printf "Warning: Failed to write audit log '%s'.\n" "$LOG_FILE" >&2
+            fi
+        fi
     fi
+}
+
+# Escapes a string for JSON string literals (RFC 8259)
+json_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\r'/\\r}"
+    s="${s//$'\t'/\\t}"
+    if [[ "$s" =~ [[:cntrl:]] ]]; then
+        local out="" i ch code
+        for ((i = 0; i < ${#s}; i++)); do
+            ch="${s:i:1}"
+            if [[ "$ch" == [[:cntrl:]] ]]; then
+                printf -v code '%04x' "'$ch"
+                out="${out}\\u${code}"
+            else
+                out="${out}${ch}"
+            fi
+        done
+        s="$out"
+    fi
+    printf '%s' "$s"
+}
+
+# Escapes and quotes a value as a CSV field (RFC 4180)
+csv_escape() {
+    local s="$1"
+    s="${s//\"/\"\"}"
+    printf '"%s"' "$s"
 }
 
 # Formats byte integers into human-readable strings
@@ -350,8 +390,12 @@ main() {
     if [[ -n "$LOG_FILE" ]]; then
         local log_dir_parent
         log_dir_parent="$(dirname "$LOG_FILE")"
-        if [[ ! -d "$log_dir_parent" ]]; then
-            mkdir -p "$log_dir_parent" 2>/dev/null || true
+        if [[ ! -d "$log_dir_parent" ]] && ! mkdir -p "$log_dir_parent" 2>/dev/null; then
+            if [[ "$AUDIT_WRITE_WARNED" != true ]]; then
+                AUDIT_WRITE_WARNED=true
+                printf "Warning: Failed to write audit log '%s' (mkdir failed).\n" \
+                    "$LOG_FILE" >&2
+            fi
         fi
     fi
 
@@ -487,11 +531,13 @@ main() {
     fi
 
     if [[ "$OUTPUT_MODE" == "json" ]]; then
-        local files_json=""
+        local files_json="" escaped_path=""
         local i
         for ((i=0; i<${#DELETED_PATHS[@]}; i++)); do
             if [[ -n "$files_json" ]]; then files_json="${files_json}, "; fi
-            files_json="${files_json}{\"path\": \"${DELETED_PATHS[$i]}\", \"size_bytes\": ${DELETED_SIZES[$i]}}"
+            escaped_path="$(json_escape "${DELETED_PATHS[$i]}")"
+            files_json="${files_json}{\"path\": \"${escaped_path}\""
+            files_json="${files_json}, \"size_bytes\": ${DELETED_SIZES[$i]}}"
         done
         local outcome
         if [[ "$DRY_RUN" == true ]]; then outcome="dry-run"; elif [[ "$FAILED_COUNT" -gt 0 || "$UNINSPECTABLE_COUNT" -gt 0 ]]; then outcome="failed"; else outcome="success"; fi
@@ -500,7 +546,7 @@ main() {
         printf 'path,size_bytes\n'
         local i
         for ((i=0; i<${#DELETED_PATHS[@]}; i++)); do
-            printf '"%s",%s\n' "${DELETED_PATHS[$i]}" "${DELETED_SIZES[$i]}"
+            printf '%s,%s\n' "$(csv_escape "${DELETED_PATHS[$i]}")" "${DELETED_SIZES[$i]}"
         done
     fi
 
