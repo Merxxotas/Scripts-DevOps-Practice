@@ -53,7 +53,7 @@ function Write-Color {
 
 function Write-ErrorLine {
     param([string]$Message)
-    Write-Host "$($Colors.Red)Error: $Message$($Colors.Reset)" -ForegroundColor Red
+    [Console]::Error.WriteLine("$($Colors.Red)Error: $Message$($Colors.Reset)")
 }
 
 function Write-InfoLine {
@@ -69,6 +69,46 @@ function Write-SuccessLine {
 function Write-WarningLine {
     param([string]$Message)
     if ($humanMode) { Write-Host "$($Colors.Yellow)$Message$($Colors.Reset)" -ForegroundColor Yellow }
+}
+
+function ConvertTo-CsvField {
+    param([string]$Value)
+    return '"' + ($Value -replace '"', '""') + '"'
+}
+
+function Write-StructuredOutput {
+    param(
+        [string]$BackupPath,
+        [bool]$IsCompressed,
+        [string]$Outcome,
+        [Nullable[int]]$Pruned = $null
+    )
+
+    $compStr = $IsCompressed.ToString().ToLowerInvariant()
+    if ($Script:OutputMode -eq "json") {
+        $obj = [ordered]@{
+            db_type        = $DbType
+            db_name        = $DbName
+            backup_file    = $BackupPath
+            compressed     = $IsCompressed
+            retention_days = $RetentionDays
+        }
+        if ($null -ne $Pruned) { $obj["pruned"] = [int]$Pruned }
+        $obj["outcome"] = $Outcome
+        [PSCustomObject]$obj | ConvertTo-Json -Depth 2 | Write-Host
+    } elseif ($Script:OutputMode -eq "csv") {
+        if ($null -ne $Pruned) {
+            Write-Host "db_type,db_name,backup_file,compressed,retention_days,pruned,outcome"
+            Write-Host ("$(ConvertTo-CsvField $DbType),$(ConvertTo-CsvField $DbName)," +
+                "$(ConvertTo-CsvField $BackupPath),$compStr,$RetentionDays," +
+                "$Pruned,$(ConvertTo-CsvField $Outcome)")
+        } else {
+            Write-Host "db_type,db_name,backup_file,compressed,retention_days,outcome"
+            Write-Host ("$(ConvertTo-CsvField $DbType),$(ConvertTo-CsvField $DbName)," +
+                "$(ConvertTo-CsvField $BackupPath),$compStr,$RetentionDays," +
+                "$(ConvertTo-CsvField $Outcome)")
+        }
+    }
 }
 
 function Show-Help {
@@ -245,19 +285,8 @@ if ($DryRun) {
     }
     Write-InfoLine "[DRY RUN] Would prune backups older than $RetentionDays days in $BackupDir"
     Write-AuditLine "INFO" "Dry run: planned backup $backupFile (no changes made)."
-    if ($Script:OutputMode -eq "json") {
-        Write-Host "{"
-        Write-Host "  `"db_type`": `"$DbType`","
-        Write-Host "  `"db_name`": `"$DbName`","
-        Write-Host "  `"backup_file`": `"$backupFile`","
-        Write-Host "  `"compressed`": $($CompressEnabled.ToString().ToLower()),"
-        Write-Host "  `"retention_days`": $RetentionDays,"
-        Write-Host "  `"outcome`": `"dry-run`""
-        Write-Host "}"
-    } elseif ($Script:OutputMode -eq "csv") {
-        Write-Host "db_type,db_name,backup_file,compressed,retention_days,outcome"
-        Write-Host "`"$DbType`",`"$DbName`",`"$backupFile`",$($CompressEnabled.ToString().ToLower()),$RetentionDays,`"dry-run`""
-    }
+    Write-StructuredOutput -BackupPath $backupFile -IsCompressed $CompressEnabled `
+        -Outcome "dry-run"
     exit 0
 }
 
@@ -306,19 +335,7 @@ if ($dumpStatus -ne 0) {
     Write-ErrorLine "Database dump failed (exit $dumpStatus)."
     Write-AuditLine "ERROR" "Dump failed for $DbType/$DbName (exit $dumpStatus)."
     Remove-Item -Path $backupFile -Force -ErrorAction SilentlyContinue
-    if ($Script:OutputMode -eq "json") {
-        Write-Host "{"
-        Write-Host "  `"db_type`": `"$DbType`","
-        Write-Host "  `"db_name`": `"$DbName`","
-        Write-Host "  `"backup_file`": `"$backupFile`","
-        Write-Host "  `"compressed`": $($CompressEnabled.ToString().ToLower()),"
-        Write-Host "  `"retention_days`": $RetentionDays,"
-        Write-Host "  `"outcome`": `"failed`""
-        Write-Host "}"
-    } elseif ($Script:OutputMode -eq "csv") {
-        Write-Host "db_type,db_name,backup_file,compressed,retention_days,outcome"
-        Write-Host "`"$DbType`",`"$DbName`",`"$backupFile`",$($CompressEnabled.ToString().ToLower()),$RetentionDays,`"failed`""
-    }
+    Write-StructuredOutput -BackupPath $backupFile -IsCompressed $CompressEnabled -Outcome "failed"
     exit 2
 }
 
@@ -333,19 +350,7 @@ if ($CompressEnabled) {
     } catch {
         Write-ErrorLine "Compression failed for $backupFile. $($_.Exception.Message)"
         Write-AuditLine "ERROR" "Compression failed for $backupFile."
-        if ($Script:OutputMode -eq "json") {
-            Write-Host "{"
-            Write-Host "  `"db_type`": `"$DbType`","
-            Write-Host "  `"db_name`": `"$DbName`","
-            Write-Host "  `"backup_file`": `"$backupFile`","
-            Write-Host "  `"compressed`": false,"
-            Write-Host "  `"retention_days`": $RetentionDays,"
-            Write-Host "  `"outcome`": `"failed`""
-            Write-Host "}"
-        } elseif ($Script:OutputMode -eq "csv") {
-            Write-Host "db_type,db_name,backup_file,compressed,retention_days,outcome"
-            Write-Host "`"$DbType`",`"$DbName`",`"$backupFile`",false,$RetentionDays,`"failed`""
-        }
+        Write-StructuredOutput -BackupPath $backupFile -IsCompressed $false -Outcome "failed"
         exit 2
     }
     Write-SuccessLine "Compressed: $compressedFile"
@@ -380,20 +385,8 @@ Write-AuditLine "INFO" "Backup complete for $DbType/$DbName. Pruned $pruned old 
 
 $backupOut = if ($CompressEnabled) { $compressedFile } else { $backupFile }
 $outcome = if ($pruneFailed -gt 0) { "partial-failure" } else { "success" }
-if ($Script:OutputMode -eq "json") {
-    Write-Host "{"
-    Write-Host "  `"db_type`": `"$DbType`","
-    Write-Host "  `"db_name`": `"$DbName`","
-    Write-Host "  `"backup_file`": `"$backupOut`","
-    Write-Host "  `"compressed`": $($CompressEnabled.ToString().ToLower()),"
-    Write-Host "  `"retention_days`": $RetentionDays,"
-    Write-Host "  `"pruned`": $pruned,"
-    Write-Host "  `"outcome`": `"$outcome`""
-    Write-Host "}"
-} elseif ($Script:OutputMode -eq "csv") {
-    Write-Host "db_type,db_name,backup_file,compressed,retention_days,pruned,outcome"
-    Write-Host "`"$DbType`",`"$DbName`",`"$backupOut`",$($CompressEnabled.ToString().ToLower()),$RetentionDays,$pruned,`"$outcome`""
-}
+Write-StructuredOutput -BackupPath $backupOut -IsCompressed $CompressEnabled `
+    -Outcome $outcome -Pruned $pruned
 
 if ($pruneFailed -gt 0) {
     exit 2

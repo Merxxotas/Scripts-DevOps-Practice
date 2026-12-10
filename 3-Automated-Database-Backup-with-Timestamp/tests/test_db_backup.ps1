@@ -488,6 +488,72 @@ Test-AuditLog
 Test-HelpMentionsBackends
 Test-PublicInterfaceMatchesBashSide
 
+Enter-TestEnvironment
+$isWin = ($env:OS -like "*Windows*" -or $IsWindows)
+$dbName = if ($isWin) { 'app\db space' } else { 'app"db\x space' }
+$bkDir = Join-Path $TestSandbox "bk space"
+Invoke-Backup -Arguments @("-DbName", $dbName, "-DbPassword", "secret", "-BackupDir", $bkDir, "-DryRun", "-Json")
+if ($script:LastRunExitCode -eq 0) { Write-Host "[PASS] Tricky -Json exits 0" -ForegroundColor Green; $script:PassedCount++ }
+else { Write-Host "[FAIL] Tricky -Json exit $($script:LastRunExitCode)" -ForegroundColor Red; $script:FailedCount++ }
+try {
+    $jDb = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+    if ($jDb.db_name -eq $dbName) { Write-Host "[PASS] Tricky -Json round-trips db_name" -ForegroundColor Green; $script:PassedCount++ }
+    else { Write-Host "[FAIL] db_name mismatch" -ForegroundColor Red; $script:FailedCount++ }
+} catch { Write-Host "[FAIL] Invalid JSON: $($_.Exception.Message)" -ForegroundColor Red; $script:FailedCount++ }
+Invoke-Backup -Arguments @("-DbName", $dbName, "-DbPassword", "secret", "-BackupDir", $bkDir, "-DryRun", "-Csv")
+$csvDb = @($script:LastStdout | ConvertFrom-Csv)
+if ($csvDb.Count -eq 1 -and $csvDb[0].db_name -eq $dbName) {
+    Write-Host "[PASS] Tricky -Csv round-trips db_name" -ForegroundColor Green
+    $script:PassedCount++
+} else {
+    Write-Host "[FAIL] Tricky -Csv mismatch" -ForegroundColor Red; $script:FailedCount++
+}
+$trickyRunDb = if ($isWin) { 'app,db space' } else { "app`"db,x`ty`nz" }
+$trickyBkName = if ($isWin) { 'bk space' } else { 'bk "q", dir' }
+$trickyRunBk = Join-Path $TestSandbox $trickyBkName
+New-Item -ItemType Directory -Path $trickyRunBk -Force | Out-Null
+$oldBk = Join-Path $trickyRunBk "old_backup.sql"
+Set-Content -LiteralPath $oldBk -Value "old" -NoNewline
+(Get-Item -LiteralPath $oldBk).LastWriteTime = (Get-Date).AddDays(-10)
+Invoke-Backup -Arguments @(
+    "-DbName", $trickyRunDb, "-DbPassword", "secret", "-BackupDir", $trickyRunBk, "-Json"
+)
+Assert-Equal -Expected 0 -Actual $script:LastRunExitCode -TestName "Test 20a: tricky -Json"
+try {
+    $jOk = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+    Assert-Equal -Expected $trickyRunDb -Actual $jOk.db_name -TestName "Test 20b: -Json db_name"
+    Assert-Equal -Expected "1" -Actual "$($jOk.pruned)" -TestName "Test 20c: -Json pruned=1"
+} catch {
+    Write-Host "[FAIL] Test 20b/c JSON: $($_.Exception.Message)" -ForegroundColor Red
+    $script:FailedCount++
+}
+$env:STUB_DUMP_FAIL = "1"
+Invoke-Backup -Arguments @(
+    "-DbName", $trickyRunDb, "-DbPassword", "secret", "-BackupDir", $trickyRunBk, "-Json"
+)
+$env:STUB_DUMP_FAIL = "0"
+Assert-Equal -Expected 2 -Actual $script:LastRunExitCode -TestName "Test 20d: fail -Json exit 2"
+try {
+    $jFail = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+    $hasPruned = $null -ne $jFail.PSObject.Properties["pruned"]
+    Assert-Equal -Expected "False" -Actual "$hasPruned" -TestName "Test 20e: omit pruned"
+    Assert-Equal -Expected $trickyRunDb -Actual $jFail.db_name -TestName "Test 20f: fail db_name"
+} catch {
+    Write-Host "[FAIL] Test 20e/f JSON: $($_.Exception.Message)" -ForegroundColor Red
+    $script:FailedCount++
+}
+$env:STUB_DUMP_FAIL = "1"
+Invoke-Backup -Arguments @(
+    "-DbName", $trickyRunDb, "-DbPassword", "secret", "-BackupDir", $trickyRunBk, "-Csv"
+)
+$env:STUB_DUMP_FAIL = "0"
+Assert-Equal -Expected 2 -Actual $script:LastRunExitCode -TestName "Test 20g: fail -Csv exit 2"
+$csvFail = @($script:LastStdout | ConvertFrom-Csv)
+$csvOk = ($csvFail.Count -eq 1 -and $csvFail[0].db_name -eq $trickyRunDb -and
+    $csvFail[0].outcome -eq "failed")
+Assert-Equal -Expected "True" -Actual "$csvOk" -TestName "Test 20h: fail -Csv parses cleanly"
+Exit-TestEnvironment
+
 # Json/Csv mutual exclusion
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = "pwsh"
