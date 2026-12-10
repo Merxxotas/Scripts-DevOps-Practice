@@ -145,6 +145,8 @@ if ($existingService) {
     Invoke-Monitor -ScriptArgs @("-ServiceName", $existingService, "-DryRun", "-Json")
     Assert-Equal 0 $script:LastExitCode "Test 11a: -Json dry-run exits 0"
     Assert-Match $script:LastStdout '"outcome": "dry-run"' "Test 11b: json dry-run outcome"
+    $j11 = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+    Assert-Equal $existingService $j11.service "Test 11c: -Json parses cleanly"
 }
 
 # Test 12: -Csv dry-run outputs header + row
@@ -153,6 +155,84 @@ if ($existingService) {
     Assert-Equal 0 $script:LastExitCode "Test 12a: -Csv dry-run exits 0"
     Assert-Match $script:LastStdout "service,max_retries,retry_delay" "Test 12b: csv header"
     Assert-Match $script:LastStdout "dry-run" "Test 12c: csv outcome"
+    $c12 = @($script:LastStdout | ConvertFrom-Csv)
+    Assert-Equal $existingService $c12[0].service "Test 12d: -Csv parses cleanly"
+}
+
+# Test 12e: shimmed Get-Service exercises -Json and -Csv across platforms
+$pwCmd = if (Get-Command pwsh -EA SilentlyContinue) { "pwsh" } else { "powershell" }
+$svcShim = 'function Get-Service { [pscustomobject]@{ Name="nginx"; Status="Running" } }; '
+$jSvc = (& $pwCmd -NoProfile -NonInteractive -Command "$svcShim& '$MonitorScript' -ServiceName 'nginx' -DryRun -Json" | Out-String)
+$jObjSvc = $jSvc | ConvertFrom-Json -ErrorAction Stop
+Assert-Equal "nginx" $jObjSvc.service "Test 12e: shimmed -Json parses cleanly"
+$cSvc = (& $pwCmd -NoProfile -NonInteractive -Command "$svcShim& '$MonitorScript' -ServiceName 'nginx' -DryRun -Csv" | Out-String)
+$cRowSvc = @($cSvc | ConvertFrom-Csv)
+Assert-Equal "nginx" $cRowSvc[0].service "Test 12f: shimmed -Csv parses cleanly"
+$failWrap = Join-Path $TestSandbox "svc_fail_wrap.ps1"
+@(
+    'param([string]$Target, [string]$Mode)'
+    'function Get-Service { [pscustomobject]@{ Name="nginx"; Status="Stopped" } }'
+    'function Start-Service { throw "start denied" }'
+    '$sb = [scriptblock]::Create((Get-Content -Raw -LiteralPath $Target))'
+    'if ($Mode -eq "csv") { & $sb -ServiceName "nginx" -MaxRetries 1 -RetryDelaySeconds 0 -Csv } else { & $sb -ServiceName "nginx" -MaxRetries 1 -RetryDelaySeconds 0 -Json }'
+    'exit $LASTEXITCODE'
+) | Set-Content -LiteralPath $failWrap
+function Invoke-SvcWrap {
+    param([string]$Mode)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $pwCmd
+    $psi.Arguments = "-NoProfile -NonInteractive -File `"$failWrap`" -Target `"$MonitorScript`" -Mode $Mode"
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $out = $p.StandardOutput.ReadToEnd(); $null = $p.StandardError.ReadToEnd(); $p.WaitForExit()
+    return @{ Code = $p.ExitCode; Out = $out }
+}
+$jfSvc = Invoke-SvcWrap -Mode "json"
+Assert-Equal 2 $jfSvc.Code "Test 12g: shimmed fail -Json exits 2"
+Assert-Equal "failed" ($jfSvc.Out | ConvertFrom-Json -ErrorAction Stop).outcome "Test 12h: shimmed fail -Json outcome"
+$cfSvc = Invoke-SvcWrap -Mode "csv"
+Assert-Equal 2 $cfSvc.Code "Test 12i: shimmed fail -Csv exits 2"
+Assert-Equal "failed" (@($cfSvc.Out | ConvertFrom-Csv)[0].outcome) "Test 12j: shimmed fail -Csv outcome"
+
+# Test 12k-12n: shimmed tricky service name covers running, restarted, and -Verbose
+$trickySvc = "app.1-svc_test"
+$runWrap = Join-Path $TestSandbox "svc_tricky_wrap.ps1"
+@(
+    'param([string]$Target, [string]$Mode, [string]$InitialStatus, [string]$SvcName)'
+    '$script:nextStatus = $InitialStatus'
+    'function Get-Service { param([string]$Name, $ErrorAction)'
+    '    $o = [pscustomobject]@{ Name = $Name; Status = $InitialStatus }'
+    '    $o | Add-Member -MemberType ScriptMethod -Name Refresh -Value { $this.Status = $script:nextStatus }'
+    '    return $o'
+    '}'
+    'function Start-Service { param([string]$Name, $ErrorAction) $script:nextStatus = "Running" }'
+    'function Write-EventLog { param($LogName,$Source,$EventId,$EntryType,$Message,$ErrorAction) }'
+    '$sb = [scriptblock]::Create((Get-Content -Raw -LiteralPath $Target))'
+    'if ($Mode -eq "csv") { & $sb -ServiceName $SvcName -MaxRetries 2 -RetryDelaySeconds 0 -Verbose -Csv }'
+    'else { & $sb -ServiceName $SvcName -MaxRetries 2 -RetryDelaySeconds 0 -Verbose -Json }'
+    'exit $LASTEXITCODE'
+) | Set-Content -LiteralPath $runWrap
+foreach ($pair in @(
+    @{ Status = "Running"; Mode = "json"; Expected = "running|0"; Label = "Test 12k: tricky running -Json" }
+    @{ Status = "Running"; Mode = "csv";  Expected = "running|0"; Label = "Test 12l: tricky running -Csv" }
+    @{ Status = "Stopped"; Mode = "json"; Expected = "restarted|1"; Label = "Test 12m: tricky restarted -Json" }
+    @{ Status = "Stopped"; Mode = "csv";  Expected = "restarted|1"; Label = "Test 12n: tricky restarted -Csv" }
+)) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $pwCmd
+    $psi.Arguments = ("-NoProfile -NonInteractive -File `"$runWrap`" -Target `"$MonitorScript`" " +
+        "-Mode $($pair.Mode) -InitialStatus $($pair.Status) -SvcName `"$trickySvc`"")
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $out = $p.StandardOutput.ReadToEnd(); $null = $p.StandardError.ReadToEnd(); $p.WaitForExit()
+    Assert-Equal 0 $p.ExitCode "$($pair.Label) exits 0"
+    if ($pair.Mode -eq "json") {
+        $obj = $out | ConvertFrom-Json -ErrorAction Stop
+        Assert-Equal "$trickySvc|$($pair.Expected)" "$($obj.service)|$($obj.outcome)|$($obj.retries_used)" $pair.Label
+    } else {
+        $row = @($out | ConvertFrom-Csv)[0]
+        Assert-Equal "$trickySvc|$($pair.Expected)" "$($row.service)|$($row.outcome)|$($row.retries_used)" $pair.Label
+    }
 }
 
 # Test 13: -Json and -Csv mutually exclusive

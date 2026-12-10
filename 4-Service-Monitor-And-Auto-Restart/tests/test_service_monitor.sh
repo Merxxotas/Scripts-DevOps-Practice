@@ -327,7 +327,43 @@ touch "$TEST_SANDBOX/nginx.installed" "$TEST_SANDBOX/nginx.active"
 run_monitor -s nginx --retry-delay 0 --audit-log "$TEST_SANDBOX/audit22.log" --dry-run
 assert_equals 0 "$LAST_EXIT_CODE" "Test 22: valid values including 0 succeed"
 
-# Summary
+# Test 23: --json and --csv output parses cleanly
+setup
+touch "$TEST_SANDBOX/nginx.installed" "$TEST_SANDBOX/nginx.active"
+run_monitor -s nginx --dry-run --json
+assert_equals 0 "$LAST_EXIT_CODE" "Test 23a: --json exits 0"
+assert_equals "nginx" "$(printf '%s' "$LAST_STDOUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["service"])' 2>/dev/null || echo INVALID)" "Test 23b: --json parses cleanly"
+run_monitor -s nginx --dry-run --csv
+assert_equals "nginx" "$(printf '%s' "$LAST_STDOUT" | python3 -c 'import csv,sys; print(list(csv.reader(sys.stdin))[1][0])' 2>/dev/null || echo INVALID)" "Test 23c: --csv parses cleanly"
+setup
+touch "$TEST_SANDBOX/nginx.installed" "$TEST_SANDBOX/nginx.restart_fail"
+run_monitor -s nginx -r 1 --retry-delay 0 --json
+assert_equals 2 "$LAST_EXIT_CODE" "Test 23d: failed restart --json exits 2"
+assert_equals "failed|1" "$(printf '%s' "$LAST_STDOUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["outcome"]+"|"+str(d["retries_used"]))' 2>/dev/null || echo INVALID)" "Test 23e: failed restart --json parses"
+run_monitor -s nginx -r 1 --retry-delay 0 --csv
+assert_equals 2 "$LAST_EXIT_CODE" "Test 23f: failed restart --csv exits 2"
+assert_equals "failed|1" "$(printf '%s' "$LAST_STDOUT" | python3 -c 'import csv,sys; r=list(csv.reader(sys.stdin))[1]; print(r[4]+"|"+r[3])' 2>/dev/null || echo INVALID)" "Test 23g: failed restart --csv parses"
+
+# Test 24: tricky valid service name and running/restarted outcomes with -v
+setup
+tricky="app@1.2-svc_test"
+touch "$TEST_SANDBOX/$tricky.installed" "$TEST_SANDBOX/$tricky.active"
+run_monitor -s "$tricky" -v --json
+assert_equals 0 "$LAST_EXIT_CODE" "Test 24a: tricky running --json exits 0"
+assert_equals "$tricky|running|0" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+    'import json,sys; d=json.load(sys.stdin); print(d["service"]+"|"+d["outcome"]+"|"+str(d["retries_used"]))' \
+    2>/dev/null || echo INVALID)" "Test 24b: tricky running --json parses"
+run_monitor -s "$tricky" -v --csv
+assert_equals "$tricky|running|0" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+    'import csv,sys; r=list(csv.reader(sys.stdin))[1]; print(r[0]+"|"+r[4]+"|"+r[3])' \
+    2>/dev/null || echo INVALID)" "Test 24c: tricky running --csv parses"
+setup
+touch "$TEST_SANDBOX/$tricky.installed"
+run_monitor -s "$tricky" -r 2 --retry-delay 0 -v --json
+assert_equals 0 "$LAST_EXIT_CODE" "Test 24d: tricky restarted --json exits 0"
+assert_equals "$tricky|restarted|1" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+    'import json,sys; d=json.load(sys.stdin); print(d["service"]+"|"+d["outcome"]+"|"+str(d["retries_used"]))' \
+    2>/dev/null || echo INVALID)" "Test 24e: tricky restarted --json parses"
 echo ""
 echo "========================================"
 echo "Tests Passed: $PASSED_TESTS" 

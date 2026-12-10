@@ -56,6 +56,54 @@ valid_service_name() {
 
 err() { printf '%b\n' "${COLOR_RED}$*${COLOR_RESET}" >&2; }
 
+# Escapes a string for JSON string literals (RFC 8259)
+json_escape() {
+    local s="${1-}"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\r'/\\r}"
+    s="${s//$'\t'/\\t}"
+    if [[ "$s" =~ [[:cntrl:]] ]]; then
+        local out="" i ch code
+        for ((i = 0; i < ${#s}; i++)); do
+            ch="${s:i:1}"
+            if [[ "$ch" == [[:cntrl:]] ]]; then
+                printf -v code '%04x' "'$ch"
+                out="${out}\\u${code}"
+            else
+                out="${out}${ch}"
+            fi
+        done
+        s="$out"
+    fi
+    printf '%s' "$s"
+}
+
+# Escapes and quotes a value as a CSV field (RFC 4180)
+csv_escape() {
+    printf '"%s"' "${1//\"/\"\"}"
+}
+
+# Emits JSON or CSV result when structured output is active
+emit_structured_output() {
+    local retries_used="$1"
+    local outcome="$2"
+    if [[ "$OUTPUT_MODE" == "json" ]]; then
+        printf '{\n  "service": "%s",\n  "max_retries": %s,\n  "retry_delay": %s,\n' \
+            "$(json_escape "$SERVICE_NAME")" "$MAX_RETRIES" "$RETRY_DELAY"
+        printf '  "retries_used": %s,\n  "outcome": "%s"\n}\n' \
+            "$retries_used" "$(json_escape "$outcome")"
+    elif [[ "$OUTPUT_MODE" == "csv" ]]; then
+        printf 'service,max_retries,retry_delay,retries_used,outcome\n'
+        printf '%s,%s,%s,%s,%s\n' \
+            "$(csv_escape "$SERVICE_NAME")" "$MAX_RETRIES" "$RETRY_DELAY" \
+            "$retries_used" "$(csv_escape "$outcome")"
+    fi
+}
+
 show_help() {
     cat <<EOF
 Service Monitor and Auto-Restart Utility (Bash)
@@ -227,24 +275,14 @@ main() {
                     "$COLOR_YELLOW" "$COLOR_RESET" "$SERVICE_NAME"
             fi
             log_message "INFO" "[DRY RUN] No restart needed for '$SERVICE_NAME'."
-            if [[ "$OUTPUT_MODE" == "json" ]]; then
-                printf '{\n  "service": "%s",\n  "max_retries": %s,\n  "retry_delay": %s,\n  "retries_used": 0,\n  "outcome": "dry-run"\n}\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
-            elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-                printf 'service,max_retries,retry_delay,retries_used,outcome\n'
-                printf '"%s",%s,%s,0,"dry-run"\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
-            fi
+            emit_structured_output 0 "dry-run"
             exit 0
         fi
         if [[ "$OUTPUT_MODE" == "human" ]]; then
             printf "%b✓ Service '%s' is running.%b\n" "$COLOR_GREEN" "$SERVICE_NAME" "$COLOR_RESET"
         fi
         log_message "INFO" "Service '$SERVICE_NAME' is running."
-        if [[ "$OUTPUT_MODE" == "json" ]]; then
-            printf '{\n  "service": "%s",\n  "max_retries": %s,\n  "retry_delay": %s,\n  "retries_used": 0,\n  "outcome": "running"\n}\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
-        elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-            printf 'service,max_retries,retry_delay,retries_used,outcome\n'
-            printf '"%s",%s,%s,0,"running"\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
-        fi
+        emit_structured_output 0 "running"
         exit 0
     fi
 
@@ -259,12 +297,7 @@ main() {
                 "$COLOR_YELLOW" "$COLOR_RESET" "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
         fi
         log_message "INFO" "[DRY RUN] Restart planned for '$SERVICE_NAME'."
-        if [[ "$OUTPUT_MODE" == "json" ]]; then
-            printf '{\n  "service": "%s",\n  "max_retries": %s,\n  "retry_delay": %s,\n  "retries_used": 0,\n  "outcome": "dry-run"\n}\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
-        elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-            printf 'service,max_retries,retry_delay,retries_used,outcome\n'
-            printf '"%s",%s,%s,0,"dry-run"\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY"
-        fi
+        emit_structured_output 0 "dry-run"
         exit 0
     fi
 
@@ -297,12 +330,7 @@ main() {
                     printf "Failed Steps     : %b0%b\n" "$COLOR_RED" "$COLOR_RESET"
                     printf "%b============================================================%b\n" "$COLOR_BLUE" "$COLOR_RESET"
                 fi
-                if [[ "$OUTPUT_MODE" == "json" ]]; then
-                    printf '{\n  "service": "%s",\n  "max_retries": %s,\n  "retry_delay": %s,\n  "retries_used": %s,\n  "outcome": "restarted"\n}\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY" "$RETRIES_USED"
-                elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-                    printf 'service,max_retries,retry_delay,retries_used,outcome\n'
-                    printf '"%s",%s,%s,%s,"restarted"\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY" "$RETRIES_USED"
-                fi
+                emit_structured_output "$RETRIES_USED" "restarted"
                 exit 0
             fi
         fi
@@ -330,12 +358,7 @@ main() {
         printf "Failed Steps     : %b1%b\n" "$COLOR_RED" "$COLOR_RESET"
         printf "%b============================================================%b\n" "$COLOR_BLUE" "$COLOR_RESET"
     fi
-    if [[ "$OUTPUT_MODE" == "json" ]]; then
-        printf '{\n  "service": "%s",\n  "max_retries": %s,\n  "retry_delay": %s,\n  "retries_used": %s,\n  "outcome": "failed"\n}\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY" "$RETRIES_USED"
-    elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-        printf 'service,max_retries,retry_delay,retries_used,outcome\n'
-        printf '"%s",%s,%s,%s,"failed"\n' "$SERVICE_NAME" "$MAX_RETRIES" "$RETRY_DELAY" "$RETRIES_USED"
-    fi
+    emit_structured_output "$RETRIES_USED" "failed"
     exit 2
 }
 

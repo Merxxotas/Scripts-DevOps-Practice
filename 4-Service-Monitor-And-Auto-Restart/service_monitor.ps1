@@ -90,6 +90,32 @@ function Get-ServiceObject {
     }
 }
 
+function ConvertTo-CsvField {
+    param([string]$Value)
+    return '"' + ($Value -replace '"', '""') + '"'
+}
+
+function Write-StructuredOutput {
+    param(
+        [int]$RetriesUsed,
+        [string]$Outcome
+    )
+
+    if ($outputMode -eq "json") {
+        [PSCustomObject]@{
+            service      = $ServiceName
+            max_retries  = $MaxRetries
+            retry_delay  = $RetryDelaySeconds
+            retries_used = $RetriesUsed
+            outcome      = $Outcome
+        } | ConvertTo-Json -Depth 2 | Write-Host
+    } elseif ($outputMode -eq "csv") {
+        Write-Host "service,max_retries,retry_delay,retries_used,outcome"
+        Write-Host ("$(ConvertTo-CsvField $ServiceName),$MaxRetries," +
+            "$RetryDelaySeconds,$RetriesUsed,$(ConvertTo-CsvField $Outcome)")
+    }
+}
+
 if ($Help) {
     Show-Help
     exit 0
@@ -143,40 +169,14 @@ if ($Service.Status -eq 'Running') {
             Write-Host "$($Colors.Yellow)[DRY RUN]$($Colors.Reset) Service '$ServiceName' is running; no restart planned."
         }
         Write-AuditLog -Level "INFO" -Message "[DRY RUN] No restart needed for '$ServiceName'."
-        if ($outputMode -eq "json") {
-            $jsonLines = @()
-            $jsonLines += "{"
-            $jsonLines += "  `"service`": `"$ServiceName`","
-            $jsonLines += "  `"max_retries`": $MaxRetries,"
-            $jsonLines += "  `"retry_delay`": $RetryDelaySeconds,"
-            $jsonLines += "  `"retries_used`": 0,"
-            $jsonLines += "  `"outcome`": `"dry-run`""
-            $jsonLines += "}"
-            foreach ($jl in $jsonLines) { Write-Host $jl }
-        } elseif ($outputMode -eq "csv") {
-            Write-Host "service,max_retries,retry_delay,retries_used,outcome"
-            Write-Host "`"$ServiceName`",$MaxRetries,$RetryDelaySeconds,0,`"dry-run`""
-        }
+        Write-StructuredOutput -RetriesUsed 0 -Outcome "dry-run"
         exit 0
     }
     if ($humanMode) {
         Write-Host "$($Colors.Green)✓ Service '$ServiceName' is running.$($Colors.Reset)" -ForegroundColor Green
     }
     Write-AuditLog -Level "INFO" -Message "Service '$ServiceName' is running."
-    if ($outputMode -eq "json") {
-        $jsonLines = @()
-        $jsonLines += "{"
-        $jsonLines += "  `"service`": `"$ServiceName`","
-        $jsonLines += "  `"max_retries`": $MaxRetries,"
-        $jsonLines += "  `"retry_delay`": $RetryDelaySeconds,"
-        $jsonLines += "  `"retries_used`": 0,"
-        $jsonLines += "  `"outcome`": `"running`""
-        $jsonLines += "}"
-        foreach ($jl in $jsonLines) { Write-Host $jl }
-    } elseif ($outputMode -eq "csv") {
-        Write-Host "service,max_retries,retry_delay,retries_used,outcome"
-        Write-Host "`"$ServiceName`",$MaxRetries,$RetryDelaySeconds,0,`"running`""
-    }
+    Write-StructuredOutput -RetriesUsed 0 -Outcome "running"
     exit 0
 }
 
@@ -189,20 +189,7 @@ if ($DryRun) {
         Write-Host "$($Colors.Yellow)[DRY RUN]$($Colors.Reset) Would restart '$ServiceName' up to $MaxRetries time(s), waiting $RetryDelaySeconds s between attempts."
     }
     Write-AuditLog -Level "INFO" -Message "[DRY RUN] Restart planned for '$ServiceName'."
-    if ($outputMode -eq "json") {
-        $jsonLines = @()
-        $jsonLines += "{"
-        $jsonLines += "  `"service`": `"$ServiceName`","
-        $jsonLines += "  `"max_retries`": $MaxRetries,"
-        $jsonLines += "  `"retry_delay`": $RetryDelaySeconds,"
-        $jsonLines += "  `"retries_used`": 0,"
-        $jsonLines += "  `"outcome`": `"dry-run`""
-        $jsonLines += "}"
-        foreach ($jl in $jsonLines) { Write-Host $jl }
-    } elseif ($outputMode -eq "csv") {
-        Write-Host "service,max_retries,retry_delay,retries_used,outcome"
-        Write-Host "`"$ServiceName`",$MaxRetries,$RetryDelaySeconds,0,`"dry-run`""
-    }
+    Write-StructuredOutput -RetriesUsed 0 -Outcome "dry-run"
     exit 0
 }
 
@@ -240,20 +227,7 @@ for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
                 Write-Host "Failed Steps     : $($Colors.Red)0$($Colors.Reset)"
                 Write-Host "============================================================" -ForegroundColor Blue
             }
-            if ($outputMode -eq "json") {
-                $jsonLines = @()
-                $jsonLines += "{"
-                $jsonLines += "  `"service`": `"$ServiceName`","
-                $jsonLines += "  `"max_retries`": $MaxRetries,"
-                $jsonLines += "  `"retry_delay`": $RetryDelaySeconds,"
-                $jsonLines += "  `"retries_used`": $($Script:RetriesUsed),"
-                $jsonLines += "  `"outcome`": `"restarted`""
-                $jsonLines += "}"
-                foreach ($jl in $jsonLines) { Write-Host $jl }
-            } elseif ($outputMode -eq "csv") {
-                Write-Host "service,max_retries,retry_delay,retries_used,outcome"
-                Write-Host "`"$ServiceName`",$MaxRetries,$RetryDelaySeconds,$($Script:RetriesUsed),`"restarted`""
-            }
+            Write-StructuredOutput -RetriesUsed $Script:RetriesUsed -Outcome "restarted"
             exit 0
         }
     } catch {
@@ -286,18 +260,5 @@ if ($humanMode) {
     Write-Host "Failed Steps     : $($Colors.Red)1$($Colors.Reset)"
     Write-Host "============================================================" -ForegroundColor Blue
 }
-if ($outputMode -eq "json") {
-    $jsonLines = @()
-    $jsonLines += "{"
-    $jsonLines += "  `"service`": `"$ServiceName`","
-    $jsonLines += "  `"max_retries`": $MaxRetries,"
-    $jsonLines += "  `"retry_delay`": $RetryDelaySeconds,"
-    $jsonLines += "  `"retries_used`": $($Script:RetriesUsed),"
-    $jsonLines += "  `"outcome`": `"failed`""
-    $jsonLines += "}"
-    foreach ($jl in $jsonLines) { Write-Host $jl }
-} elseif ($outputMode -eq "csv") {
-    Write-Host "service,max_retries,retry_delay,retries_used,outcome"
-    Write-Host "`"$ServiceName`",$MaxRetries,$RetryDelaySeconds,$($Script:RetriesUsed),`"failed`""
-}
+Write-StructuredOutput -RetriesUsed $Script:RetriesUsed -Outcome "failed"
 exit 2
