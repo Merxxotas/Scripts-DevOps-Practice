@@ -2299,9 +2299,32 @@ test_json_csv_mutual() {
     assert_equals "1" "$LAST_EXIT_CODE" "Test MUTa: mutual exclusion exits 1"
 }
 
+test_json_csv_escaping() {
+    setup
+    local tricky="$TEST_SANDBOX/disk \"q\" \\ dir"
+    mkdir -p "$tricky"
+    for m in json csv; do
+        DISK_MONITOR_USAGE_OVERRIDE=50 run_monitor -p "$tricky" -t 80 --notify none "--$m"
+        assert_equals "0" "$LAST_EXIT_CODE" "Test ESC ($m): exits 0"
+        if [[ "$m" == json ]]; then
+            out="$(printf '%s' "$LAST_STDOUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["partition"])' 2>/dev/null || echo INVALID)"
+        else
+            out="$(printf '%s' "$LAST_STDOUT" | python3 -c 'import csv,sys; print(list(csv.reader(sys.stdin))[1][0])' 2>/dev/null || echo INVALID)"
+        fi
+        assert_equals "$tricky" "$out" "Test ESC ($m): round-trips tricky partition"
+    done
+    STUB_MAIL_FAIL=1 DISK_MONITOR_USAGE_OVERRIDE=95 run_monitor -p "$tricky" -t 80 --notify mail --to ops@example.com --mail-command "$STUB_DIR/mail" --json
+    assert_equals "2" "$LAST_EXIT_CODE" "Test ESC (mail-fail json): exits 2"
+    assert_equals "failed|$tricky" "$(printf '%s' "$LAST_STDOUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["outcome"]+"|"+d["partition"])' 2>/dev/null || echo INVALID)" "Test ESC (mail-fail json): outcome failed + partition"
+    STUB_MAIL_FAIL=1 DISK_MONITOR_USAGE_OVERRIDE=95 run_monitor -p "$tricky" -t 80 --notify mail --to ops@example.com --mail-command "$STUB_DIR/mail" --csv
+    assert_equals "2" "$LAST_EXIT_CODE" "Test ESC (mail-fail csv): exits 2"
+    assert_equals "failed|$tricky" "$(printf '%s' "$LAST_STDOUT" | python3 -c 'import csv,sys; r=list(csv.reader(sys.stdin))[1]; print(r[3]+"|"+r[0])' 2>/dev/null || echo INVALID)" "Test ESC (mail-fail csv): outcome failed + partition"
+}
+
 test_json_within_threshold
 test_csv_within_threshold
 test_json_csv_mutual
+test_json_csv_escaping
 
 printf "============================================================\n"
 printf "Tests Summary: %b%d Passed%b, %b%d Failed%b\n" "$GREEN" "$PASSED_TESTS" "$RESET" "$RED" "$FAILED_TESTS" "$RESET"

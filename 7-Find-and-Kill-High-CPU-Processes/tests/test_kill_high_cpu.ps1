@@ -89,6 +89,29 @@ Assert-Path $audit "Test 5b: audit file created"
 Invoke-Killer -ScriptArgs @("-DryRun", "-Verbose")
 Assert-Equal 0 $script:LastExitCode "Test 6: verbose dry-run exits 0"
 
+# Test 7: -Json and -Csv escape quotes, backslashes, and spaces in process names
+$pwCmd = if (Get-Command pwsh -EA SilentlyContinue) { "pwsh" } else { "powershell" }
+$shim = 'function Get-Process { [pscustomobject]@{ Id=99999; ProcessName="app`"q\n space"; StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }; '
+$jOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shim& '$KillerScript' -DryRun -CpuThreshold 10 -Json" | Out-String)
+try {
+    $jObj = $jOut | ConvertFrom-Json -ErrorAction Stop
+    Assert-Equal $true ($jObj.candidates -is [array]) "Test 7a0: 1-candidate JSON keeps array"
+    Assert-Equal 'app"q\n space' $jObj.candidates[0].comm "Test 7a: -Json round-trips escaped comm"
+} catch { Write-Host "[FAIL] Test 7a: invalid JSON ($($_.Exception.Message))" -ForegroundColor Red; $script:FailedCount++ }
+$cOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shim& '$KillerScript' -DryRun -CpuThreshold 10 -Csv" | Out-String)
+$cRows = @($cOut | ConvertFrom-Csv)
+Assert-Equal 1 $cRows.Count "Test 7b: -Csv has 1 row"
+Assert-Equal 'app"q\n space' $cRows[0].comm "Test 7c: -Csv round-trips escaped comm"
+$shimFail = 'function Get-Process { [pscustomobject]@{ Id=9999999; ProcessName="app`"fail"; StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }; '
+$jfOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shimFail& '$KillerScript' -AutoKill -CpuThreshold 10 -Json; exit `$LASTEXITCODE" | Out-String)
+Assert-Equal 2 $LASTEXITCODE "Test 7d: kill failure -Json exits 2"
+$jfObj = $jfOut | ConvertFrom-Json -ErrorAction Stop
+Assert-Equal "partial" $jfObj.outcome "Test 7e: kill failure -Json outcome partial"
+Assert-Equal 'app"fail' $jfObj.candidates[0].comm "Test 7f: kill failure -Json escaped comm"
+$cfOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shimFail& '$KillerScript' -AutoKill -CpuThreshold 10 -Csv; exit `$LASTEXITCODE" | Out-String)
+Assert-Equal 2 $LASTEXITCODE "Test 7g: kill failure -Csv exits 2"
+Assert-Equal "failed" (@($cfOut | ConvertFrom-Csv)[0].action) "Test 7h: kill failure -Csv action failed"
+
 # Summary
 Write-Host ""
 Write-Host "========================================"
