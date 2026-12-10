@@ -308,6 +308,45 @@ function Write-ErrorLine {
     [Console]::Error.WriteLine($Message)
 }
 
+# Escapes and quotes a value as a CSV field (RFC 4180)
+function ConvertTo-CsvField {
+    param([string]$Value)
+
+    return '"' + ($Value -replace '"', '""') + '"'
+}
+
+# Writes human-readable output only when structured output is not active
+function Write-HumanLine {
+    param([string]$Message)
+
+    if ($script:HumanMode) {
+        Write-Host $Message
+    }
+}
+
+# Emits JSON or CSV result when structured output is active
+function Write-StructuredOutput {
+    param(
+        [string]$PartitionPath,
+        [int]$UsagePercent,
+        [int]$ThresholdValue,
+        [string]$Outcome
+    )
+
+    if ($script:OutputMode -eq "json") {
+        [PSCustomObject]@{
+            partition     = $PartitionPath
+            usage_percent = $UsagePercent
+            threshold     = $ThresholdValue
+            outcome       = $Outcome
+        } | ConvertTo-Json -Depth 2 | Write-Host
+    } elseif ($script:OutputMode -eq "csv") {
+        Write-Host "partition,usage_percent,threshold,outcome"
+        Write-Host ("$(ConvertTo-CsvField $PartitionPath),$UsagePercent," +
+            "$ThresholdValue,$(ConvertTo-CsvField $Outcome)")
+    }
+}
+
 # Writes a message to the audit log with an ISO-8601 timestamp
 function Write-AuditLog {
     param(
@@ -1625,34 +1664,40 @@ function Invoke-DiskMonitor {
         $mailLabel = "(not resolved: notification disabled)"
     }
 
-    Write-Host "$($Colors.Blue)$($Colors.Bold)============================================================$($Colors.Reset)"
-    Write-Host "$($Colors.Blue)$($Colors.Bold)                DevOps Disk Usage Monitor                  $($Colors.Reset)"
-    Write-Host "$($Colors.Blue)$($Colors.Bold)============================================================$($Colors.Reset)"
-    Write-Host "Partition         : $($Colors.Cyan)$resolvedPartition$($Colors.Reset)"
-    Write-Host "Usage             : $($Colors.Bold)$usedPercent%$($Colors.Reset) ($usageSource)"
-    Write-Host "Threshold         : $($Colors.Yellow)$Threshold%$($Colors.Reset)"
-    if ($script:Notify -eq "http") {
-        Write-Host "Endpoint          : $($Colors.Cyan)$($script:ResolvedUrl)$($Colors.Reset)"
-        Write-Host "HTTP Client       : $($Colors.Cyan)$($script:ResolvedHttpClient)$($Colors.Reset)"
+    $outcome = if ($usedPercent -gt $Threshold) {
+        if ($DryRun) { "dry-run" } else { "alerted" }
     } else {
-        Write-Host "Mail Agent        : $($Colors.Cyan)$mailLabel$($Colors.Reset)"
+        "within-threshold"
+    }
+
+    Write-HumanLine "$($Colors.Blue)$($Colors.Bold)============================================================$($Colors.Reset)"
+    Write-HumanLine "$($Colors.Blue)$($Colors.Bold)                DevOps Disk Usage Monitor                  $($Colors.Reset)"
+    Write-HumanLine "$($Colors.Blue)$($Colors.Bold)============================================================$($Colors.Reset)"
+    Write-HumanLine "Partition         : $($Colors.Cyan)$resolvedPartition$($Colors.Reset)"
+    Write-HumanLine "Usage             : $($Colors.Bold)$usedPercent%$($Colors.Reset) ($usageSource)"
+    Write-HumanLine "Threshold         : $($Colors.Yellow)$Threshold%$($Colors.Reset)"
+    if ($script:Notify -eq "http") {
+        Write-HumanLine "Endpoint          : $($Colors.Cyan)$($script:ResolvedUrl)$($Colors.Reset)"
+        Write-HumanLine "HTTP Client       : $($Colors.Cyan)$($script:ResolvedHttpClient)$($Colors.Reset)"
+    } else {
+        Write-HumanLine "Mail Agent        : $($Colors.Cyan)$mailLabel$($Colors.Reset)"
         if ($script:Notify -eq "mail") {
-            Write-Host "Recipient         : $($Colors.Cyan)$recipient$($Colors.Reset)"
+            Write-HumanLine "Recipient         : $($Colors.Cyan)$recipient$($Colors.Reset)"
         }
     }
-    Write-Host "Execution Mode    : $modeLabel"
+    Write-HumanLine "Execution Mode    : $modeLabel"
     if (-not [string]::IsNullOrWhiteSpace($LogFile)) {
-        Write-Host "Audit Log File    : $($Colors.Cyan)$LogFile$($Colors.Reset)"
+        Write-HumanLine "Audit Log File    : $($Colors.Cyan)$LogFile$($Colors.Reset)"
     }
 
     if ($script:VerboseEnabled) {
-        Write-Host "$($Colors.Blue)Diagnostics        : $($Colors.Reset)mail agent '$mailLabel', recipient '$recipient', dry-run '$DryRun'$($Colors.Reset)"
+        Write-HumanLine "$($Colors.Blue)Diagnostics        : $($Colors.Reset)mail agent '$mailLabel', recipient '$recipient', dry-run '$DryRun'$($Colors.Reset)"
         if ($script:Notify -eq "http") {
-            Write-Host "$($Colors.Blue)Transport          : $($Colors.Reset)endpoint '$($script:SourceUrl)', body template '$($script:SourceBodyTemplate)', method '$($script:SourceMethod)', timeout '$($script:SourceTimeout)', http command '$($script:SourceHttpCommand)', headers $($script:ResolvedHeaders.Count) ('$($script:SourceHeader)')$($Colors.Reset)"
+            Write-HumanLine "$($Colors.Blue)Transport          : $($Colors.Reset)endpoint '$($script:SourceUrl)', body template '$($script:SourceBodyTemplate)', method '$($script:SourceMethod)', timeout '$($script:SourceTimeout)', http command '$($script:SourceHttpCommand)', headers $($script:ResolvedHeaders.Count) ('$($script:SourceHeader)')$($Colors.Reset)"
         }
     }
     if ($usedPercent -gt $Threshold) {
-        Write-Host "$($Colors.Red)WARNING: Disk usage exceeds the threshold.$($Colors.Reset)"
+        Write-HumanLine "$($Colors.Red)WARNING: Disk usage exceeds the threshold.$($Colors.Reset)"
 
         $hostName = if ($IsWindows) { $env:COMPUTERNAME } else { (hostname 2>$null) }
         if ([string]::IsNullOrWhiteSpace($hostName)) {
@@ -1676,15 +1721,16 @@ function Invoke-DiskMonitor {
         }
 
         if ($DryRun) {
-            Write-Host "$($Colors.Yellow)[DRY RUN]$($Colors.Reset) Would send an alert to $notificationTarget"
+            Write-HumanLine "$($Colors.Yellow)[DRY RUN]$($Colors.Reset) Would send an alert to $notificationTarget"
             Write-AuditLog -Level "INFO" -Message "[DRY RUN] Would send an alert to $notificationTarget (Usage: ${usedPercent}%, Source: $usageSource, Threshold: ${Threshold}%)"
         } elseif ($script:Notify -eq "mail") {
             if (Send-Alert -Subject $subject -Body $body -Command $resolvedMailCommand -Recipient $recipient) {
-                Write-Host "$($Colors.Green)Alert sent to $recipient$($Colors.Reset)"
+                Write-HumanLine "$($Colors.Green)Alert sent to $recipient$($Colors.Reset)"
                 Write-AuditLog -Level "INFO" -Message "ALERT SENT to $recipient (Usage: ${usedPercent}%, Source: $usageSource, Threshold: ${Threshold}%)"
             } else {
                 Write-ErrorLine "$($Colors.Red)Error: The alert could not be handed to the mail agent.$($Colors.Reset)"
                 Write-AuditLog -Level "ERROR" -Message "FAILED to hand the alert to the mail agent (Usage: ${usedPercent}%, Source: $usageSource)"
+                Write-StructuredOutput -PartitionPath $resolvedPartition -UsagePercent $usedPercent -ThresholdValue ([int]$script:Threshold) -Outcome "failed"
                 exit 2
             }
         } elseif ($script:Notify -eq "http") {
@@ -1696,21 +1742,25 @@ function Invoke-DiskMonitor {
             $renderedBody = Format-BodyTemplate -Template $template -SubjectValue $subject -BodyValue $body -PartitionValue $resolvedPartition -UsageValue "$usedPercent%" -ThresholdValue "$Threshold%" -RecipientValue $script:ResolvedUrl -HostValue $hostName -TimestampValue $timestamp
 
             if (Send-HttpAlert -Endpoint $script:ResolvedUrl -Body $renderedBody -Method $script:ResolvedMethod -TimeoutSeconds ([int]$script:ResolvedTimeout) -Client $script:ResolvedHttpClient -HeaderList $script:ResolvedHeaders) {
-                Write-Host "$($Colors.Green)Alert sent to $($script:ResolvedUrl)$($Colors.Reset)"
+                Write-HumanLine "$($Colors.Green)Alert sent to $($script:ResolvedUrl)$($Colors.Reset)"
                 Write-AuditLog -Level "INFO" -Message "ALERT SENT to $($script:ResolvedUrl) (Usage: ${usedPercent}%, Source: $usageSource, Threshold: ${Threshold}%)"
             } else {
                 Write-ErrorLine "$($Colors.Red)Error: The alert could not be handed to the HTTP client.$($Colors.Reset)"
                 Write-AuditLog -Level "ERROR" -Message "FAILED to hand the alert to the HTTP client (Usage: ${usedPercent}%, Source: $usageSource)"
+                Write-StructuredOutput -PartitionPath $resolvedPartition -UsagePercent $usedPercent -ThresholdValue ([int]$script:Threshold) -Outcome "failed"
                 exit 2
             }
         } else {
-            Write-Host "$($Colors.Cyan)Alert suppressed by -Notify none.$($Colors.Reset)"
+            Write-HumanLine "$($Colors.Cyan)Alert suppressed by -Notify none.$($Colors.Reset)"
             Write-AuditLog -Level "INFO" -Message "Alert suppressed by -Notify none (Usage: ${usedPercent}%, Source: $usageSource)"
+            $outcome = "suppressed"
         }
     } else {
-        Write-Host "$($Colors.Green)Disk usage is within the threshold.$($Colors.Reset)"
+        Write-HumanLine "$($Colors.Green)Disk usage is within the threshold.$($Colors.Reset)"
         Write-AuditLog -Level "INFO" -Message "Usage within threshold (Usage: ${usedPercent}%, Source: $usageSource, Threshold: ${Threshold}%)"
     }
+
+    Write-StructuredOutput -PartitionPath $resolvedPartition -UsagePercent $usedPercent -ThresholdValue ([int]$script:Threshold) -Outcome $outcome
 
     exit 0
 }

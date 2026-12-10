@@ -89,6 +89,50 @@ Assert-Path $audit "Test 5b: audit file created"
 Invoke-Killer -ScriptArgs @("-DryRun", "-Verbose")
 Assert-Equal 0 $script:LastExitCode "Test 6: verbose dry-run exits 0"
 
+# Test 7: -Json and -Csv escape quotes, backslashes, and spaces in process names
+$pwCmd = if (Get-Command pwsh -EA SilentlyContinue) { "pwsh" } else { "powershell" }
+$shim = 'function Get-Process { [pscustomobject]@{ Id=99999; ProcessName="app`"q\n space"; StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }; '
+$jOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shim& '$KillerScript' -DryRun -CpuThreshold 10 -Json" | Out-String)
+try {
+    $jObj = $jOut | ConvertFrom-Json -ErrorAction Stop
+    Assert-Equal $true ($jObj.candidates -is [array]) "Test 7a0: 1-candidate JSON keeps array"
+    Assert-Equal 'app"q\n space' $jObj.candidates[0].comm "Test 7a: -Json round-trips escaped comm"
+} catch { Write-Host "[FAIL] Test 7a: invalid JSON ($($_.Exception.Message))" -ForegroundColor Red; $script:FailedCount++ }
+$cOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shim& '$KillerScript' -DryRun -CpuThreshold 10 -Csv" | Out-String)
+$cRows = @($cOut | ConvertFrom-Csv)
+Assert-Equal 1 $cRows.Count "Test 7b: -Csv has 1 row"
+Assert-Equal 'app"q\n space' $cRows[0].comm "Test 7c: -Csv round-trips escaped comm"
+$wrapFail = Join-Path $TestSandbox "fail_wrap.ps1"
+@(
+    'param([string]$Target, [string]$Mode)'
+    'function Get-Process { [pscustomobject]@{ Id=9999999; ProcessName=("app" + [char]34 + "fail"); StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }'
+    '$sb = [scriptblock]::Create((Get-Content -Raw -LiteralPath $Target))'
+    'if ($Mode -eq "csv") { & $sb -AutoKill -CpuThreshold 10 -Csv } else { & $sb -AutoKill -CpuThreshold 10 -Json }'
+    'exit $LASTEXITCODE'
+) | Set-Content -LiteralPath $wrapFail
+function Invoke-WrapMode {
+    param([string]$Mode)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $pwCmd
+    $psi.Arguments = "-NoProfile -NonInteractive -File `"$wrapFail`" -Target `"$KillerScript`" -Mode $Mode"
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $out = $p.StandardOutput.ReadToEnd()
+    $null = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    return @{ Code = $p.ExitCode; Out = $out }
+}
+$jfRes = Invoke-WrapMode -Mode "json"
+Assert-Equal 2 $jfRes.Code "Test 7d: kill failure -Json exits 2"
+$jfObj = $jfRes.Out | ConvertFrom-Json -ErrorAction Stop
+Assert-Equal "partial" $jfObj.outcome "Test 7e: kill failure -Json outcome partial"
+Assert-Equal 'app"fail' $jfObj.candidates[0].comm "Test 7f: kill failure -Json escaped comm"
+$cfRes = Invoke-WrapMode -Mode "csv"
+Assert-Equal 2 $cfRes.Code "Test 7g: kill failure -Csv exits 2"
+Assert-Equal "failed" (@($cfRes.Out | ConvertFrom-Csv)[0].action) "Test 7h: kill failure -Csv action failed"
+
 # Summary
 Write-Host ""
 Write-Host "========================================"

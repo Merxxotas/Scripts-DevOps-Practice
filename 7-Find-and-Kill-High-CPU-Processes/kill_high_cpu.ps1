@@ -69,6 +69,34 @@ function Get-Candidate {
     }
     return $list
 }
+
+function ConvertTo-CsvField {
+    param([string]$Value)
+    return '"' + ($Value -replace '"', '""') + '"'
+}
+
+function Write-StructuredOutput {
+    param(
+        [object[]]$CandidateRows,
+        [string]$Outcome
+    )
+
+    if ($outputMode -eq "json") {
+        [PSCustomObject]@{
+            threshold  = $CpuThreshold
+            candidates = @($CandidateRows)
+            killed     = $Script:KilledCount
+            failed     = $Script:FailedCount
+            outcome    = $Outcome
+        } | ConvertTo-Json -Depth 3 | Write-Host
+    } elseif ($outputMode -eq "csv") {
+        Write-Host "pid,pcpu,comm,action"
+        foreach ($row in $CandidateRows) {
+            Write-Host ("$($row.pid),$($row.pcpu)," +
+                "$(ConvertTo-CsvField $row.comm),$(ConvertTo-CsvField $row.action)")
+        }
+    }
+}
 if ($Help) { Show-Help; exit 0 }
 if ($humanMode) {
     Write-Host "============================================================" -ForegroundColor Blue
@@ -87,27 +115,21 @@ if ($DryRun) {
     if ($candidateCount -eq 0) {
         if ($humanMode) { Write-Host "$($Colors.Yellow)[DRY RUN]$($Colors.Reset) No candidates to kill." }
         Write-AuditLog -Level "INFO" -Message "[DRY RUN] No candidates (threshold=$CpuThreshold)."
-        if ($outputMode -eq "json") { Write-Host "{`n  `"threshold`": $CpuThreshold,`n  `"candidates`": [],`n  `"killed`": 0,`n  `"failed`": 0,`n  `"outcome`": `"dry-run`"`n}" }
-        elseif ($outputMode -eq "csv") { Write-Host "pid,pcpu,comm,action" }
+        Write-StructuredOutput -CandidateRows @() -Outcome "dry-run"
         exit 0
     }
     if ($humanMode) { foreach ($c in $candidates) { Write-Host "$($Colors.Yellow)[DRY RUN]$($Colors.Reset) Would kill PID $($c.Id) ($($c.ProcessName)) at $($c.CpuPercent)% CPU" } }
     Write-AuditLog -Level "INFO" -Message "[DRY RUN] $candidateCount candidate(s) (threshold=$CpuThreshold)."
-    if ($outputMode -eq "json") {
-        $jsonCands = @(); foreach ($c in $candidates) { $jsonCands += "{`"pid`": $($c.Id), `"pcpu`": $($c.CpuPercent), `"comm`": `"$($c.ProcessName)`", `"action`": `"would-kill`"}" }
-        $candStr = $jsonCands -join ", "
-        Write-Host "{`n  `"threshold`": $CpuThreshold,`n  `"candidates`": [$candStr],`n  `"killed`": 0,`n  `"failed`": 0,`n  `"outcome`": `"dry-run`"`n}"
-    } elseif ($outputMode -eq "csv") {
-        Write-Host "pid,pcpu,comm,action"
-        foreach ($c in $candidates) { Write-Host "$($c.Id),$($c.CpuPercent),`"$($c.ProcessName)`",`"would-kill`"" }
-    }
+    $dryRows = @($candidates | ForEach-Object {
+        [PSCustomObject]@{ pid = $_.Id; pcpu = $_.CpuPercent; comm = $_.ProcessName; action = "would-kill" }
+    })
+    Write-StructuredOutput -CandidateRows $dryRows -Outcome "dry-run"
     exit 0
 }
 if ($candidateCount -eq 0) {
     if ($humanMode) { Write-Host "$($Colors.Green)No processes exceeding $CpuThreshold% CPU.$($Colors.Reset)" -ForegroundColor Green }
     Write-AuditLog -Level "INFO" -Message "No high-CPU processes found (threshold=$CpuThreshold)."
-    if ($outputMode -eq "json") { Write-Host "{`n  `"threshold`": $CpuThreshold,`n  `"candidates`": [],`n  `"killed`": 0,`n  `"failed`": 0,`n  `"outcome`": `"none`"`n}" }
-    elseif ($outputMode -eq "csv") { Write-Host "pid,pcpu,comm,action" }
+    Write-StructuredOutput -CandidateRows @() -Outcome "none"
     exit 0
 }
 $actions = @()
@@ -154,23 +176,17 @@ if ($humanMode) {
     Write-Host "Failed           : $($Colors.Red)$($Script:FailedCount)$($Colors.Reset)"
     Write-Host "============================================================" -ForegroundColor Blue
 }
-if ($outputMode -eq "json") {
-    $jsonCands = @(); $i = 0
-    foreach ($c in $candidates) {
-        $jsonCands += "{`"pid`": $($c.Id), `"pcpu`": $($c.CpuPercent), `"comm`": `"$($c.ProcessName)`", `"action`": `"$($actions[$i])`"}"
-        $i++
-    }
-    $candStr = $jsonCands -join ", "
-    $outcome = "completed"; if ($Script:FailedCount -gt 0) { $outcome = "partial" }
-    Write-Host "{`n  `"threshold`": $CpuThreshold,`n  `"candidates`": [$candStr],`n  `"killed`": $($Script:KilledCount),`n  `"failed`": $($Script:FailedCount),`n  `"outcome`": `"$outcome`"`n}"
-} elseif ($outputMode -eq "csv") {
-    Write-Host "pid,pcpu,comm,action"
-    $i = 0
-    foreach ($c in $candidates) {
-        Write-Host "$($c.Id),$($c.CpuPercent),`"$($c.ProcessName)`",`"$($actions[$i])`""
-        $i++
+$outcome = if ($Script:FailedCount -gt 0) { "partial" } else { "completed" }
+$liveRows = @()
+for ($i = 0; $i -lt $candidates.Count; $i++) {
+    $liveRows += [PSCustomObject]@{
+        pid    = $candidates[$i].Id
+        pcpu   = $candidates[$i].CpuPercent
+        comm   = $candidates[$i].ProcessName
+        action = $actions[$i]
     }
 }
+Write-StructuredOutput -CandidateRows $liveRows -Outcome $outcome
 if ($Script:FailedCount -gt 0) { Write-AuditLog -Level "ERROR" -Message "Completed with failures (killed=$($Script:KilledCount), failed=$($Script:FailedCount))."; exit 2 }
 Write-AuditLog -Level "INFO" -Message "Completed (killed=$($Script:KilledCount), candidates=$candidateCount)."
 exit 0

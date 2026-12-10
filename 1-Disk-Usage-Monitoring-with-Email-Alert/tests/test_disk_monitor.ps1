@@ -2281,7 +2281,41 @@ if ($env:LAB_TEST_FAIL -eq "1") { throw "fake monitor failure" }
     }
 }
 
+function Test-StructuredOutputEscaping {
+    Enter-TestEnvironment
+    $isWin = ($env:OS -like "*Windows*" -or $IsWindows)
+    $name = if ($isWin) { "disk dir space" } else { 'disk "q" \ dir' }
+    $part = Join-Path $TestSandbox $name
+    New-Item -ItemType Directory -Path $part -Force | Out-Null
+    $env:DISK_MONITOR_USAGE_OVERRIDE = "50"
+    Invoke-Monitor -Arguments @("-Partition", $part, "-Threshold", "80", "-Notify", "none", "-Json")
+    Assert-Equal -Expected 0 -Actual $script:LastRunExitCode -TestName "Test 94a: -Json exits 0"
+    try {
+        $j = $script:LastStdout | ConvertFrom-Json -ErrorAction Stop
+        Assert-Equal -Expected $part -Actual $j.partition -TestName "Test 94b: -Json round-trips partition"
+    } catch { Assert-Equal -Expected "valid json" -Actual $_.Exception.Message -TestName "Test 94b: -Json valid" }
+    Invoke-Monitor -Arguments @("-Partition", $part, "-Threshold", "80", "-Notify", "none", "-Csv")
+    Assert-Equal -Expected 0 -Actual $script:LastRunExitCode -TestName "Test 94c: -Csv exits 0"
+    $rows = @($script:LastStdout | ConvertFrom-Csv)
+    Assert-Equal -Expected 1 -Actual $rows.Count -TestName "Test 94d: -Csv has 1 data row"
+    Assert-Equal -Expected $part -Actual $rows[0].partition -TestName "Test 94e: -Csv round-trips partition"
+    $env:DISK_MONITOR_USAGE_OVERRIDE = "95"
+    Invoke-Monitor -Arguments @("-Partition", $part, "-Threshold", "80", "-Notify", "none", "-Json")
+    Assert-Equal -Expected "suppressed" -Actual ($script:LastStdout | ConvertFrom-Json).outcome -TestName "Test 94f: -Json suppressed"
+    Invoke-Monitor -Arguments @("-Partition", $part, "-Threshold", "80", "-DryRun", "-To", "ops@example.com", "-MailCommand", $MailStub, "-Json")
+    Assert-Equal -Expected "dry-run" -Actual ($script:LastStdout | ConvertFrom-Json).outcome -TestName "Test 94g: -Json dry-run"
+    $env:DISK_MONITOR_STUB_MAIL_FAIL = "1"
+    Invoke-Monitor -Arguments @("-Partition", $part, "-Threshold", "80", "-Notify", "mail", "-To", "ops@example.com", "-MailCommand", $MailStub, "-Json")
+    Assert-Equal -Expected 2 -Actual $script:LastRunExitCode -TestName "Test 94h: -Json mail fail exits 2"
+    Assert-Equal -Expected "failed" -Actual ($script:LastStdout | ConvertFrom-Json).outcome -TestName "Test 94i: -Json mail fail outcome"
+    Invoke-Monitor -Arguments @("-Partition", $part, "-Threshold", "80", "-Notify", "mail", "-To", "ops@example.com", "-MailCommand", $MailStub, "-Csv")
+    Assert-Equal -Expected 2 -Actual $script:LastRunExitCode -TestName "Test 94j: -Csv mail fail exits 2"
+    Assert-Equal -Expected "failed" -Actual (@($script:LastStdout | ConvertFrom-Csv)[0].outcome) -TestName "Test 94k: -Csv mail fail outcome"
+    Exit-TestEnvironment
+}
+
 Test-LabWindowsCallerState
+Test-StructuredOutputEscaping
 
 Write-Host "============================================================"
 Write-Host "Tests Summary: $([char]27)[0;32m$script:PassedCount Passed$([char]27)[0m, $([char]27)[0;31m$script:FailedCount Failed$([char]27)[0m"

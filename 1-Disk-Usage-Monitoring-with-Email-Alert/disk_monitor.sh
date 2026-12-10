@@ -216,6 +216,53 @@ log_message() {
     printf "%s [%s] %s\n" "$timestamp" "$level" "$message" >> "$LOG_FILE" 2>/dev/null || true
 }
 
+# Escapes a string for JSON string literals (RFC 8259)
+json_escape() {
+    local s="${1-}"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\r'/\\r}"
+    s="${s//$'\t'/\\t}"
+    if [[ "$s" =~ [[:cntrl:]] ]]; then
+        local out="" i ch code
+        for ((i = 0; i < ${#s}; i++)); do
+            ch="${s:i:1}"
+            if [[ "$ch" == [[:cntrl:]] ]]; then
+                printf -v code '%04x' "'$ch"
+                out="${out}\\u${code}"
+            else
+                out="${out}${ch}"
+            fi
+        done
+        s="$out"
+    fi
+    printf '%s' "$s"
+}
+
+# Escapes and quotes a value as a CSV field (RFC 4180)
+csv_escape() {
+    printf '"%s"' "${1//\"/\"\"}"
+}
+
+# Emits JSON or CSV result when structured output is active
+emit_structured_output() {
+    local used_percent="$1"
+    local outcome="$2"
+    if [[ "$OUTPUT_MODE" == "json" ]]; then
+        printf '{\n  "partition": "%s",\n  "usage_percent": %s,\n  "threshold": %s,\n  "outcome": "%s"\n}\n' \
+            "$(json_escape "$PARTITION")" "$used_percent" "$THRESHOLD" \
+            "$(json_escape "$outcome")"
+    elif [[ "$OUTPUT_MODE" == "csv" ]]; then
+        printf 'partition,usage_percent,threshold,outcome\n'
+        printf '%s,%s,%s,%s\n' \
+            "$(csv_escape "$PARTITION")" "$used_percent" "$THRESHOLD" \
+            "$(csv_escape "$outcome")"
+    fi
+}
+
 # Removes leading and trailing whitespace
 trim() {
     local value="$1"
@@ -1593,12 +1640,7 @@ main() {
                     "$COLOR_RED" "$COLOR_RESET" >&2
                 log_message "ERROR" "FAILED to hand the alert to the mail agent (Usage: ${used_percent}%, Source: ${usage_source})"
                 outcome="failed"
-                if [[ "$OUTPUT_MODE" == "json" ]]; then
-                    printf '{\n  "partition": "%s",\n  "usage_percent": %s,\n  "threshold": %s,\n  "outcome": "failed"\n}\n' "$PARTITION" "$used_percent" "$THRESHOLD"
-                elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-                    printf 'partition,usage_percent,threshold,outcome\n'
-                    printf '"%s",%s,%s,"failed"\n' "$PARTITION" "$used_percent" "$THRESHOLD"
-                fi
+                emit_structured_output "$used_percent" "$outcome"
                 exit 2
             fi
         elif [[ "$NOTIFY_MODE" == "http" ]]; then
@@ -1620,12 +1662,7 @@ main() {
                     "$COLOR_RED" "$COLOR_RESET" >&2
                 log_message "ERROR" "FAILED to hand the alert to the HTTP client (Usage: ${used_percent}%, Source: ${usage_source})"
                 outcome="failed"
-                if [[ "$OUTPUT_MODE" == "json" ]]; then
-                    printf '{\n  "partition": "%s",\n  "usage_percent": %s,\n  "threshold": %s,\n  "outcome": "failed"\n}\n' "$PARTITION" "$used_percent" "$THRESHOLD"
-                elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-                    printf 'partition,usage_percent,threshold,outcome\n'
-                    printf '"%s",%s,%s,"failed"\n' "$PARTITION" "$used_percent" "$THRESHOLD"
-                fi
+                emit_structured_output "$used_percent" "$outcome"
                 exit 2
             fi
         else
@@ -1642,12 +1679,7 @@ main() {
         log_message "INFO" "Usage within threshold (Usage: ${used_percent}%, Source: ${usage_source}, Threshold: ${THRESHOLD}%)"
     fi
 
-    if [[ "$OUTPUT_MODE" == "json" ]]; then
-        printf '{\n  "partition": "%s",\n  "usage_percent": %s,\n  "threshold": %s,\n  "outcome": "%s"\n}\n' "$PARTITION" "$used_percent" "$THRESHOLD" "$outcome"
-    elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-        printf 'partition,usage_percent,threshold,outcome\n'
-        printf '"%s",%s,%s,"%s"\n' "$PARTITION" "$used_percent" "$THRESHOLD" "$outcome"
-    fi
+    emit_structured_output "$used_percent" "$outcome"
 
     exit 0
 }
