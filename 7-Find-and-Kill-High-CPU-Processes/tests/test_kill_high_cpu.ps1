@@ -102,13 +102,19 @@ $cOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shim& '$KillerScript' -D
 $cRows = @($cOut | ConvertFrom-Csv)
 Assert-Equal 1 $cRows.Count "Test 7b: -Csv has 1 row"
 Assert-Equal 'app"q\n space' $cRows[0].comm "Test 7c: -Csv round-trips escaped comm"
-$shimFail = 'function Get-Process { [pscustomobject]@{ Id=9999999; ProcessName="app`"fail"; StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }; '
-$jfOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shimFail& '$KillerScript' -AutoKill -CpuThreshold 10 -Json; exit `$LASTEXITCODE" | Out-String)
+$wrapFail = Join-Path $TestSandbox "fail_wrap.ps1"
+@(
+    'param([string]$Target, [string]$Mode)'
+    'function Get-Process { [pscustomobject]@{ Id=9999999; ProcessName=("app" + [char]34 + "fail"); StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }'
+    '$sb = [scriptblock]::Create((Get-Content -Raw -LiteralPath $Target))'
+    'if ($Mode -eq "csv") { & $sb -AutoKill -CpuThreshold 10 -Csv } else { & $sb -AutoKill -CpuThreshold 10 -Json }'
+) | Set-Content -LiteralPath $wrapFail
+$jfOut = (& $pwCmd -NoProfile -NonInteractive -File $wrapFail -Target $KillerScript -Mode json | Out-String)
 Assert-Equal 2 $LASTEXITCODE "Test 7d: kill failure -Json exits 2"
 $jfObj = $jfOut | ConvertFrom-Json -ErrorAction Stop
 Assert-Equal "partial" $jfObj.outcome "Test 7e: kill failure -Json outcome partial"
 Assert-Equal 'app"fail' $jfObj.candidates[0].comm "Test 7f: kill failure -Json escaped comm"
-$cfOut = (& $pwCmd -NoProfile -NonInteractive -Command "$shimFail& '$KillerScript' -AutoKill -CpuThreshold 10 -Csv; exit `$LASTEXITCODE" | Out-String)
+$cfOut = (& $pwCmd -NoProfile -NonInteractive -File $wrapFail -Target $KillerScript -Mode csv | Out-String)
 Assert-Equal 2 $LASTEXITCODE "Test 7g: kill failure -Csv exits 2"
 Assert-Equal "failed" (@($cfOut | ConvertFrom-Csv)[0].action) "Test 7h: kill failure -Csv action failed"
 
