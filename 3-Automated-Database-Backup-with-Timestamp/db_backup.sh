@@ -81,6 +81,69 @@ print_warning() {
     printf '%b%s%b\n' "$COLOR_YELLOW" "$1" "$COLOR_RESET" >&2
 }
 
+# Escapes a string for JSON string literals (RFC 8259)
+json_escape() {
+    local s="${1-}"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//$'\b'/\\b}"
+    s="${s//$'\f'/\\f}"
+    s="${s//$'\n'/\\n}"
+    s="${s//$'\r'/\\r}"
+    s="${s//$'\t'/\\t}"
+    if [[ "$s" =~ [[:cntrl:]] ]]; then
+        local out="" i ch code
+        for ((i = 0; i < ${#s}; i++)); do
+            ch="${s:i:1}"
+            if [[ "$ch" == [[:cntrl:]] ]]; then
+                printf -v code '%04x' "'$ch"
+                out="${out}\\u${code}"
+            else
+                out="${out}${ch}"
+            fi
+        done
+        s="$out"
+    fi
+    printf '%s' "$s"
+}
+
+# Escapes and quotes a value as a CSV field (RFC 4180)
+csv_escape() {
+    printf '"%s"' "${1//\"/\"\"}"
+}
+
+# Emits JSON or CSV result when structured output is active
+emit_structured_output() {
+    local backup_path="$1"
+    local compressed_flag="$2"
+    local outcome="$3"
+    local pruned_opt="${4:-}"
+    if [[ "$OUTPUT_MODE" == "json" ]]; then
+        printf '{\n  "db_type": "%s",\n  "db_name": "%s",\n' \
+            "$(json_escape "$DB_TYPE")" "$(json_escape "$DB_NAME")"
+        printf '  "backup_file": "%s",\n  "compressed": %s,\n  "retention_days": %s,\n' \
+            "$(json_escape "$backup_path")" "$compressed_flag" "$RETENTION_DAYS"
+        if [[ -n "$pruned_opt" ]]; then
+            printf '  "pruned": %s,\n' "$pruned_opt"
+        fi
+        printf '  "outcome": "%s"\n}\n' "$(json_escape "$outcome")"
+    elif [[ "$OUTPUT_MODE" == "csv" ]]; then
+        if [[ -n "$pruned_opt" ]]; then
+            printf 'db_type,db_name,backup_file,compressed,retention_days,pruned,outcome\n'
+            printf '%s,%s,%s,%s,%s,%s,%s\n' \
+                "$(csv_escape "$DB_TYPE")" "$(csv_escape "$DB_NAME")" \
+                "$(csv_escape "$backup_path")" "$compressed_flag" \
+                "$RETENTION_DAYS" "$pruned_opt" "$(csv_escape "$outcome")"
+        else
+            printf 'db_type,db_name,backup_file,compressed,retention_days,outcome\n'
+            printf '%s,%s,%s,%s,%s,%s\n' \
+                "$(csv_escape "$DB_TYPE")" "$(csv_escape "$DB_NAME")" \
+                "$(csv_escape "$backup_path")" "$compressed_flag" \
+                "$RETENTION_DAYS" "$(csv_escape "$outcome")"
+        fi
+    fi
+}
+
 # ---------- guardrails ----------
 
 is_blocked_path() {
@@ -304,12 +367,8 @@ main() {
         fi
         print_info "[DRY RUN] Would prune backups older than $RETENTION_DAYS days in $BACKUP_DIR"
         log_message "INFO" "Dry run: planned backup $backup_file (no changes made)."
-        if [[ "$OUTPUT_MODE" == "json" ]]; then
-            printf '{\n  "db_type": "%s",\n  "db_name": "%s",\n  "backup_file": "%s",\n  "compressed": %s,\n  "retention_days": %s,\n  "outcome": "dry-run"\n}\n' "$DB_TYPE" "$DB_NAME" "$backup_file" "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$RETENTION_DAYS"
-        elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-            printf 'db_type,db_name,backup_file,compressed,retention_days,outcome\n'
-            printf '"%s","%s","%s",%s,%s,"dry-run"\n' "$DB_TYPE" "$DB_NAME" "$backup_file" "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$RETENTION_DAYS"
-        fi
+        emit_structured_output "$backup_file" \
+            "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "dry-run"
         exit 0
     fi
 
@@ -344,12 +403,8 @@ main() {
         print_error "Database dump failed (exit $dump_status)."
         log_message "ERROR" "Dump failed for $DB_TYPE/$DB_NAME (exit $dump_status)."
         rm -f "$backup_file"
-        if [[ "$OUTPUT_MODE" == "json" ]]; then
-            printf '{\n  "db_type": "%s",\n  "db_name": "%s",\n  "backup_file": "%s",\n  "compressed": %s,\n  "retention_days": %s,\n  "outcome": "failed"\n}\n' "$DB_TYPE" "$DB_NAME" "$backup_file" "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$RETENTION_DAYS"
-        elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-            printf 'db_type,db_name,backup_file,compressed,retention_days,outcome\n'
-            printf '"%s","%s","%s",%s,%s,"failed"\n' "$DB_TYPE" "$DB_NAME" "$backup_file" "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$RETENTION_DAYS"
-        fi
+        emit_structured_output "$backup_file" \
+            "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "failed"
         exit 2
     fi
 
@@ -361,12 +416,7 @@ main() {
         if ! gzip -f "$backup_file" 2>/dev/null; then
             print_error "Compression failed for $backup_file."
             log_message "ERROR" "Compression failed for $backup_file."
-            if [[ "$OUTPUT_MODE" == "json" ]]; then
-                printf '{\n  "db_type": "%s",\n  "db_name": "%s",\n  "backup_file": "%s",\n  "compressed": false,\n  "retention_days": %s,\n  "outcome": "failed"\n}\n' "$DB_TYPE" "$DB_NAME" "$backup_file" "$RETENTION_DAYS"
-            elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-                printf 'db_type,db_name,backup_file,compressed,retention_days,outcome\n'
-                printf '"%s","%s","%s",false,%s,"failed"\n' "$DB_TYPE" "$DB_NAME" "$backup_file" "$RETENTION_DAYS"
-            fi
+            emit_structured_output "$backup_file" "false" "failed"
             exit 2
         fi
         print_success "Compressed: $compressed_file"
@@ -399,12 +449,9 @@ main() {
     local outcome
     if [[ $prune_failed -gt 0 ]]; then outcome="partial-failure"; else outcome="success"; fi
 
-    if [[ "$OUTPUT_MODE" == "json" ]]; then
-        printf '{\n  "db_type": "%s",\n  "db_name": "%s",\n  "backup_file": "%s",\n  "compressed": %s,\n  "retention_days": %s,\n  "pruned": %s,\n  "outcome": "%s"\n}\n' "$DB_TYPE" "$DB_NAME" "$([[ "$COMPRESS" == true ]] && echo "$compressed_file" || echo "$backup_file")" "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$RETENTION_DAYS" "$pruned" "$outcome"
-    elif [[ "$OUTPUT_MODE" == "csv" ]]; then
-        printf 'db_type,db_name,backup_file,compressed,retention_days,pruned,outcome\n'
-        printf '"%s","%s","%s",%s,%s,%s,"%s"\n' "$DB_TYPE" "$DB_NAME" "$([[ "$COMPRESS" == true ]] && echo "$compressed_file" || echo "$backup_file")" "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$RETENTION_DAYS" "$pruned" "$outcome"
-    fi
+    emit_structured_output \
+        "$([[ "$COMPRESS" == true ]] && echo "$compressed_file" || echo "$backup_file")" \
+        "$([[ "$COMPRESS" == true ]] && echo true || echo false)" "$outcome" "$pruned"
 
     if [[ $prune_failed -gt 0 ]]; then
         exit 2

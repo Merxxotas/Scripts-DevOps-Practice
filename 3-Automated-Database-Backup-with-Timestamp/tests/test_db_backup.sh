@@ -541,9 +541,67 @@ test_help_mentions_backends
 test_json_dry_run
 test_csv_dry_run
 test_json_csv_mutual
+test_json_csv_escaping() {
+    setup
+    local dbname='app"db\x y' bk="$TEST_SANDBOX/bk \"q\" \\ dir"
+    run_backup --db-name "$dbname" --db-password secret --backup-dir "$bk" --dry-run --json
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 19a: tricky --json exits 0"
+    assert_equals "$dbname" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+        'import json,sys; print(json.load(sys.stdin)["db_name"])' 2>/dev/null || echo INVALID)" \
+        "Test 19b: JSON escaped db_name"
+    run_backup --db-name "$dbname" --db-password secret --backup-dir "$bk" --dry-run --csv
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 19c: tricky --csv exits 0"
+    assert_equals "$dbname" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+        'import csv,sys; print(list(csv.reader(sys.stdin))[1][1])' 2>/dev/null || echo INVALID)" \
+        "Test 19d: CSV escaped db_name"
+    teardown
+}
+
+test_json_csv_outcomes_escaping() {
+    setup
+    export STUB_DUMP_CAPTURE="$CAPTURE_FILE"
+    : > "$CAPTURE_FILE"
+    local dbname=$'app"db,x\ty\nz' bk="$TEST_SANDBOX/bk \"q\", \\ dir"
+    mkdir -p "$bk"
+    : > "$bk/old_backup.sql"
+    python3 - "$bk/old_backup.sql" <<'PYEOF'
+import os, sys, time
+t = time.time() - 10 * 86400
+os.utime(sys.argv[1], (t, t))
+PYEOF
+    run_backup --db-name "$dbname" --db-password secret --backup-dir "$bk" --json
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 20a: tricky success --json exits 0"
+    assert_equals "$dbname|1|success" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+        'import json,sys; d=json.load(sys.stdin); print(d["db_name"]+"|"+str(d["pruned"])+"|"+d["outcome"])' \
+        2>/dev/null || echo INVALID)" "Test 20b: tricky success --json round-trips"
+    run_backup --db-name "$dbname" --db-password secret --backup-dir "$bk" --no-compress --csv
+    assert_equals "0" "$LAST_EXIT_CODE" "Test 20c: tricky --no-compress --csv exits 0"
+    assert_equals "$dbname|false|0|success" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+        'import csv,io,sys; r=list(csv.reader(io.StringIO(sys.stdin.read(),newline="")))[1]; print(r[1]+"|"+r[3]+"|"+r[5]+"|"+r[6])' \
+        2>/dev/null || echo INVALID)" "Test 20d: tricky --no-compress --csv round-trips"
+    STUB_DUMP_FAIL=1 run_backup --db-name "$dbname" --db-password secret --backup-dir "$bk" --json
+    assert_equals "2" "$LAST_EXIT_CODE" "Test 20e: tricky failed dump --json exits 2"
+    assert_equals "$dbname|False|failed" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+        'import json,sys; d=json.load(sys.stdin); print(d["db_name"]+"|"+str("pruned" in d)+"|"+d["outcome"])' \
+        2>/dev/null || echo INVALID)" "Test 20f: failed dump --json omits pruned"
+    local bad_gzip="$TEST_SANDBOX/bad_gzip"
+    mkdir -p "$bad_gzip"
+    printf '#!/bin/sh\nexit 1\n' > "$bad_gzip/gzip"
+    chmod +x "$bad_gzip/gzip"
+    PATH="$bad_gzip:$STUB_DIR:$ORIGINAL_PATH" run_backup --db-name "$dbname" \
+        --db-password secret --backup-dir "$bk" --csv
+    assert_equals "2" "$LAST_EXIT_CODE" "Test 20g: tricky failed gzip --csv exits 2"
+    assert_equals "$dbname|false|failed" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
+        'import csv,io,sys; r=list(csv.reader(io.StringIO(sys.stdin.read(),newline="")))[1]; print(f"{r[1]}|{r[3]}|{r[5]}")' \
+        2>/dev/null || echo INVALID)" "Test 20h: failed gzip --csv omits pruned"
+    teardown
+}
+
 test_missing_trailing_option_values
 test_empty_option_values
 test_valid_zero_retention_regression
+test_json_csv_escaping
+test_json_csv_outcomes_escaping
 # Capture the subshell status without disabling errexit inside the probe.
 set +e
 test_lab2_walkthrough
