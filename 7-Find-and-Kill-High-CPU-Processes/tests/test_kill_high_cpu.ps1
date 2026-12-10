@@ -108,15 +108,30 @@ $wrapFail = Join-Path $TestSandbox "fail_wrap.ps1"
     'function Get-Process { [pscustomobject]@{ Id=9999999; ProcessName=("app" + [char]34 + "fail"); StartTime=(Get-Date).AddSeconds(-10); CPU=9.0 } }'
     '$sb = [scriptblock]::Create((Get-Content -Raw -LiteralPath $Target))'
     'if ($Mode -eq "csv") { & $sb -AutoKill -CpuThreshold 10 -Csv } else { & $sb -AutoKill -CpuThreshold 10 -Json }'
+    'exit $LASTEXITCODE'
 ) | Set-Content -LiteralPath $wrapFail
-$jfOut = (& $pwCmd -NoProfile -NonInteractive -File $wrapFail -Target $KillerScript -Mode json | Out-String)
-Assert-Equal 2 $LASTEXITCODE "Test 7d: kill failure -Json exits 2"
-$jfObj = $jfOut | ConvertFrom-Json -ErrorAction Stop
+function Invoke-WrapMode {
+    param([string]$Mode)
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $pwCmd
+    $psi.Arguments = "-NoProfile -NonInteractive -File `"$wrapFail`" -Target `"$KillerScript`" -Mode $Mode"
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $out = $p.StandardOutput.ReadToEnd()
+    $null = $p.StandardError.ReadToEnd()
+    $p.WaitForExit()
+    return @{ Code = $p.ExitCode; Out = $out }
+}
+$jfRes = Invoke-WrapMode -Mode "json"
+Assert-Equal 2 $jfRes.Code "Test 7d: kill failure -Json exits 2"
+$jfObj = $jfRes.Out | ConvertFrom-Json -ErrorAction Stop
 Assert-Equal "partial" $jfObj.outcome "Test 7e: kill failure -Json outcome partial"
 Assert-Equal 'app"fail' $jfObj.candidates[0].comm "Test 7f: kill failure -Json escaped comm"
-$cfOut = (& $pwCmd -NoProfile -NonInteractive -File $wrapFail -Target $KillerScript -Mode csv | Out-String)
-Assert-Equal 2 $LASTEXITCODE "Test 7g: kill failure -Csv exits 2"
-Assert-Equal "failed" (@($cfOut | ConvertFrom-Csv)[0].action) "Test 7h: kill failure -Csv action failed"
+$cfRes = Invoke-WrapMode -Mode "csv"
+Assert-Equal 2 $cfRes.Code "Test 7g: kill failure -Csv exits 2"
+Assert-Equal "failed" (@($cfRes.Out | ConvertFrom-Csv)[0].action) "Test 7h: kill failure -Csv action failed"
 
 # Summary
 Write-Host ""
