@@ -588,8 +588,8 @@ PYEOF
     mkdir -p "$bad_gzip"
     printf '#!/bin/sh\nexit 1\n' > "$bad_gzip/gzip"
     chmod +x "$bad_gzip/gzip"
-    PATH="$bad_gzip:$PATH" run_backup --db-name "$dbname" --db-password secret \
-        --backup-dir "$bk" --csv
+    PATH="$bad_gzip:$STUB_DIR:$ORIGINAL_PATH" run_backup --db-name "$dbname" \
+        --db-password secret --backup-dir "$bk" --csv
     assert_equals "2" "$LAST_EXIT_CODE" "Test 20g: tricky failed gzip --csv exits 2"
     assert_equals "$dbname|false|failed" "$(printf '%s' "$LAST_STDOUT" | python3 -c \
         'import csv,io,sys; r=list(csv.reader(io.StringIO(sys.stdin.read(),newline="")))[1]; print(f"{r[1]}|{r[3]}|{r[5]}")' \
